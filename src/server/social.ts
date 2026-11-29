@@ -1,11 +1,12 @@
+import { SEED_ARTISANS, SEED_FEED_POSTS, SEED_REVIEWS } from "@/lib/community-seed";
 import type { FeedComment, FeedPost, JobQuote, OpenJob } from "@/lib/types";
 import { dbConfigured, sql } from "./db";
 
 let v2Ready: Promise<void> | null = null;
 
 /**
- * Idempotently provisions Sabihand v2/v3 social feed & open-job tables on the connected Postgres database.
- * Runs at most once per server instance so existing Neon databases require zero manual migrations.
+ * Idempotently provisions Sabihand v2/v3 social feed & open-job tables on the connected Postgres database
+ * and seeds the starter community profiles + 100 feed posts if not yet present.
  */
 export async function ensureV2Tables(): Promise<void> {
   if (!dbConfigured) return;
@@ -24,8 +25,10 @@ export async function ensureV2Tables(): Promise<void> {
           area_id text,
           body text not null,
           image_id text,
+          seed_likes integer not null default 0,
           created_at timestamptz not null default now()
         )`,
+        db`alter table app.feed_posts add column if not exists seed_likes integer not null default 0`,
         db`create index if not exists feed_posts_created_idx on app.feed_posts (created_at desc)`,
         db`create index if not exists feed_posts_trade_idx on app.feed_posts (trade)`,
         db`create index if not exists feed_posts_author_idx on app.feed_posts (author_id)`,
@@ -78,6 +81,34 @@ export async function ensureV2Tables(): Promise<void> {
         db`create index if not exists job_quotes_job_idx on app.job_quotes (job_id, created_at asc)`,
         db`create index if not exists job_quotes_artisan_idx on app.job_quotes (artisan_id)`,
       ]);
+
+      // Seed starter Nigerian artisan profiles, reviews, and 100 community feed posts once when missing
+      const existingSeed = (await db`select 1 from app.feed_posts where id = 'fp-seed-001' limit 1`) as unknown[];
+      if (existingSeed.length === 0) {
+        const seedArtisanOps = SEED_ARTISANS.map((a) =>
+          db`insert into app.artisans (id, owner_id, trade, status, area_ids, doc, created_at)
+             values (${a.id}, ${a.ownerId}, ${a.trade}, ${a.verification.status}, ${a.areaIds}, ${JSON.stringify(a)}::jsonb, ${a.joinedAt}::timestamptz)
+             on conflict (id) do nothing`,
+        );
+        const seedReviewOps = SEED_REVIEWS.map((r) =>
+          db`insert into app.reviews (id, booking_id, artisan_id, doc, created_at)
+             values (${r.id}, ${r.bookingId}, ${r.artisanId}, ${JSON.stringify(r)}::jsonb, ${r.createdAt}::timestamptz)
+             on conflict (id) do nothing`,
+        );
+        const seedPostOps = SEED_FEED_POSTS.map((p) =>
+          db`insert into app.feed_posts (id, author_id, author_name, author_role, artisan_id, trade, area_id, body, image_id, seed_likes, created_at)
+             values (${p.id}, ${p.authorId}, ${p.authorName}, ${p.authorRole}, ${p.artisanId ?? null}, ${p.trade ?? null}, ${p.areaId ?? null}, ${p.body}, ${p.imageId ?? null}, ${p.likeCount}, ${p.createdAt}::timestamptz)
+             on conflict (id) do nothing`,
+        );
+        const seedCommentOps = SEED_FEED_POSTS.flatMap((p) =>
+          p.comments.map((c) =>
+            db`insert into app.feed_comments (id, post_id, author_id, author_name, artisan_id, body, created_at)
+               values (${c.id}, ${c.postId}, ${c.authorId}, ${c.authorName}, ${c.artisanId ?? null}, ${c.body}, ${c.createdAt}::timestamptz)
+               on conflict (id) do nothing`,
+          ),
+        );
+        await db.transaction([...seedArtisanOps, ...seedReviewOps, ...seedPostOps, ...seedCommentOps]);
+      }
     })().catch((e) => {
       v2Ready = null;
       throw e;
@@ -88,10 +119,10 @@ export async function ensureV2Tables(): Promise<void> {
 
 /**
  * Loads social feed posts, like counts, viewer's likes, and comments from Postgres.
- * Returns [] when the database is not configured or cannot be reached.
+ * Falls back to SEED_FEED_POSTS when the database is not configured in preview environments.
  */
 export async function loadFeedPosts(viewerId: string | null): Promise<FeedPost[]> {
-  if (!dbConfigured) return [];
+  if (!dbConfigured) return SEED_FEED_POSTS;
   const db = sql();
   try {
     await ensureV2Tables();
@@ -107,6 +138,7 @@ export async function loadFeedPosts(viewerId: string | null): Promise<FeedPost[]
           p.area_id,
           p.body,
           p.image_id,
+          p.seed_likes,
           p.created_at,
           a.doc->>'businessName' as artisan_business_name,
           (a.doc->'verification'->>'status' = 'verified') as artisan_verified,
@@ -114,7 +146,7 @@ export async function loadFeedPosts(viewerId: string | null): Promise<FeedPost[]
         from app.feed_posts p
         left join app.artisans a on a.id = p.artisan_id
         order by p.created_at desc
-        limit 60
+        limit 150
       `,
       db`
         select post_id, count(*)::int as n, bool_or(user_id = ${viewerId ?? ""}) as liked
@@ -138,6 +170,7 @@ export async function loadFeedPosts(viewerId: string | null): Promise<FeedPost[]
       area_id: string | null;
       body: string;
       image_id: string | null;
+      seed_likes: number | null;
       created_at: string | Date;
       artisan_business_name: string | null;
       artisan_verified: boolean | null;
@@ -186,7 +219,7 @@ export async function loadFeedPosts(viewerId: string | null): Promise<FeedPost[]
         body: p.body,
         imageId: p.image_id ?? undefined,
         createdAt: new Date(p.created_at).toISOString(),
-        likeCount: like?.count ?? 0,
+        likeCount: (p.seed_likes ?? 0) + (like?.count ?? 0),
         likedByMe: like?.liked ?? false,
         comments: commentMap.get(p.id) ?? [],
       };

@@ -9,8 +9,10 @@ import { AosInit } from "@/components/aos-init";
 import { ScrollTop } from "@/components/scroll-top";
 import { getViewer } from "@/server/session";
 import { loadAll, visibleTo } from "@/server/repo";
+import { ensureV2Tables } from "@/server/social";
 import { dbConfigured } from "@/server/db";
 import { paystackEnabled } from "@/server/paystack";
+import { SEED_ARTISANS, SEED_REVIEWS } from "@/lib/community-seed";
 import type { AppState } from "@/lib/types";
 
 // One typeface for the whole site, the same as the logo.
@@ -30,10 +32,12 @@ const EMPTY: AppState = { artisans: [], bookings: [], payments: [], reviews: [],
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const viewer = await getViewer();
-  let state = EMPTY;
-  let dataAvailable = false;
+  let state: AppState = { ...EMPTY, artisans: SEED_ARTISANS, reviews: SEED_REVIEWS };
+  let dataAvailable = true;
   if (dbConfigured) {
+    dataAvailable = false;
     try {
+      await ensureV2Tables();
       state = visibleTo((await loadAll()).state, viewer);
       dataAvailable = true;
     } catch (e) {
