@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BadgeCheck,
@@ -55,6 +55,14 @@ export function FeedsClient({ initialPosts }: { initialPosts: FeedPost[] }) {
   const [posting, setPosting] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("compose") === "1") {
+      composerRef.current?.focus();
+      composerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, []);
 
   // Per-post comment & expanded states
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
@@ -265,6 +273,7 @@ export function FeedsClient({ initialPosts }: { initialPosts: FeedPost[] }) {
               <div className="flex items-start gap-3">
                 <Avatar name={me ? me.name : viewer.name} size={44} trade={me?.trade} photoId={me?.photoId} verified={me?.verification.status === "verified"} />
                 <textarea
+                  ref={composerRef}
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   rows={3}

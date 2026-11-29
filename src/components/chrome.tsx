@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Briefcase, Compass, MessageSquare, Newspaper, UserCircle2 } from "lucide-react";
+import { Briefcase, Compass, MessageSquare, Newspaper, Plus, User } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useStore } from "@/lib/store";
 import { useUnread } from "@/lib/unread";
@@ -34,7 +34,7 @@ function NavIcon({ icon, className = "h-4 w-4" }: { icon: NavItem["icon"]; class
     case "jobs":
       return <Briefcase className={className} aria-hidden />;
     case "account":
-      return <UserCircle2 className={className} aria-hidden />;
+      return <User className={className} aria-hidden />;
     case "artisans":
       return <Compass className={className} aria-hidden />;
   }
@@ -47,13 +47,7 @@ function NavIcon({ icon, className = "h-4 w-4" }: { icon: NavItem["icon"]; class
  */
 function useDesktopNav(): NavItem[] {
   const { viewer, me } = useStore();
-  if (!viewer) {
-    return [
-      { href: "/feeds", label: "Feeds", icon: "feeds" },
-      { href: "/jobs", label: "Jobs", icon: "jobs" },
-      { href: "/artisans", label: "Find artisans", icon: "artisans" },
-    ];
-  }
+  if (!viewer) return [];
   const items: NavItem[] = [
     { href: "/feeds", label: "Feeds", icon: "feeds" },
     { href: "/chat", label: "Chat", icon: "chat" },
@@ -179,24 +173,27 @@ export function Header() {
             <Logo width={132} />
           </Link>
 
-          <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/5 p-1 md:flex" aria-label="Main">
-            {items.map((i) => {
-              const isChat = i.href === "/chat";
-              const count = isChat && viewer ? unread.total : 0;
-              return (
-                <Link
-                  key={i.href}
-                  href={i.href}
-                  aria-current={active(i.href) ? "page" : undefined}
-                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${active(i.href) ? "bg-white/15 text-white" : "text-slate hover:text-white"}`}
-                >
-                  <NavIcon icon={i.icon} className={`h-4 w-4 ${active(i.href) ? "text-gold" : ""}`} />
-                  <span>{i.label}</span>
-                  {count > 0 && <UnreadPill n={count} />}
-                </Link>
-              );
-            })}
-          </nav>
+          {items.length > 0 && (
+            <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-[#17191f]/90 p-1 md:flex" aria-label="Main">
+              {items.map((i) => {
+                const isChat = i.href === "/chat";
+                const count = isChat && viewer ? unread.total : 0;
+                const on = active(i.href);
+                return (
+                  <Link
+                    key={i.href}
+                    href={i.href}
+                    aria-current={on ? "page" : undefined}
+                    className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "bg-white text-[#141519] shadow-sm" : "text-slate hover:text-white"}`}
+                  >
+                    <NavIcon icon={i.icon} className="h-4 w-4" />
+                    <span>{i.label}</span>
+                    {count > 0 && <UnreadPill n={count} />}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
 
           <div className="flex shrink-0 items-center gap-1">
             <AccountMenu />
@@ -204,33 +201,63 @@ export function Header() {
         </div>
       </header>
 
-      {!authRoute(path) && (
+      {viewer && !authRoute(path) && (
         <nav
           aria-label="Mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#08090c]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
         >
-          <ul className="mx-auto grid h-16 max-w-lg grid-cols-4">
-            {MOBILE_TABS.map((tab) => {
+          <ul className="mx-auto grid h-[66px] max-w-md grid-cols-5 items-center rounded-2xl border border-white/10 bg-[#17191f]/95 px-1 shadow-[0_14px_40px_-8px_rgba(0,0,0,0.85)] backdrop-blur-xl">
+            {MOBILE_TABS.slice(0, 2).map((tab) => {
               const on = active(tab.href);
-              const count = tab.href === "/chat" && viewer ? unread.total : 0;
+              const count = tab.href === "/chat" ? unread.total : 0;
               return (
-                <li key={tab.href} className="relative">
+                <li key={tab.href} className="flex h-full items-center justify-center">
                   <Link
                     href={tab.href}
                     aria-current={on ? "page" : undefined}
-                    className={`flex h-full w-full flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[11px] font-bold tracking-wide transition ${on ? "text-gold" : "text-slate hover:text-white"}`}
+                    className={`flex h-full w-full flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[11px] font-bold tracking-wide transition ${on ? "text-white" : "text-slate hover:text-white"}`}
                   >
-                    {on && <span aria-hidden className="absolute top-0 h-0.5 w-10 rounded-full bg-gold" />}
-                    <span className="relative">
-                      <NavIcon icon={tab.icon} className="h-5 w-5" />
+                    <span className={`relative inline-flex h-7 items-center justify-center rounded-full px-3.5 transition ${on ? "bg-white text-[#141519] shadow-sm" : ""}`}>
+                      <NavIcon icon={tab.icon} className="h-[18px] w-[18px]" />
                       {count > 0 && (
                         <span
                           aria-label={`${count} unread messages`}
-                          className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight"
+                          className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight"
                         >
                           {count > 9 ? "9+" : count}
                         </span>
                       )}
+                    </span>
+                    <span>{tab.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+
+            <li className="flex h-full flex-col items-center justify-center">
+              <Link
+                href="/feeds?compose=1"
+                aria-label="Create a post"
+                className="flex flex-col items-center justify-center"
+              >
+                <span className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#141519] shadow-[0_10px_24px_-4px_rgba(0,0,0,0.75)] ring-4 ring-[#08090c] transition hover:bg-gold active:scale-95">
+                  <Plus className="h-5 w-5 stroke-[2.5]" aria-hidden />
+                </span>
+                <span className="mt-1 text-[11px] font-bold tracking-wide text-slate">Post</span>
+              </Link>
+            </li>
+
+            {MOBILE_TABS.slice(2).map((tab) => {
+              const on = active(tab.href);
+              return (
+                <li key={tab.href} className="flex h-full items-center justify-center">
+                  <Link
+                    href={tab.href}
+                    aria-current={on ? "page" : undefined}
+                    className={`flex h-full w-full flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[11px] font-bold tracking-wide transition ${on ? "text-white" : "text-slate hover:text-white"}`}
+                  >
+                    <span className={`inline-flex h-7 items-center justify-center rounded-full px-3.5 transition ${on ? "bg-white text-[#141519] shadow-sm" : ""}`}>
+                      <NavIcon icon={tab.icon} className="h-[18px] w-[18px]" />
                     </span>
                     <span>{tab.label}</span>
                   </Link>
@@ -251,7 +278,7 @@ export function Footer() {
   const customer = !me;
   const artisan = !viewer || Boolean(me);
   return (
-    <footer className="border-t border-line bg-surface pb-20 md:pb-0">
+    <footer className={`border-t border-line bg-surface ${viewer ? "pb-20 md:pb-0" : ""}`}>
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-[1.4fr_1fr_1fr] sm:px-6">
         <div>
           <Logo width={128} />
