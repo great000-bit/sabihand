@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "@/lib/store";
 import { registerArtisan } from "@/server/actions";
+import { containsContactInfo } from "@/lib/contact-guard";
 import { MAX_AREAS, STATES, TRADES, areaLabel, areasInState, stateById } from "@/lib/catalog";
 import { LocateButton } from "@/components/location-picker";
 import { SignedInOnly } from "@/components/gate";
@@ -50,8 +51,8 @@ function JoinForm() {
     return (
       <Card className="mx-auto max-w-lg p-8 text-center">
         <h1 className="text-3xl font-extrabold">You already have a profile</h1>
-        <p className="mt-2 text-slate">{me.businessName} is live. Manage your requests from your jobs page.</p>
-        <div className="mt-6 flex justify-center"><LinkButton href="/artisan">Go to my jobs</LinkButton></div>
+        <p className="mt-2 text-slate">{me.businessName} is live. Manage your profile and jobs from your account.</p>
+        <div className="mt-6 flex justify-center"><LinkButton href="/account">Go to my account</LinkButton></div>
       </Card>
     );
   }
@@ -66,6 +67,14 @@ function JoinForm() {
       if (!f.phone.trim()) return "Please enter your phone number.";
     }
     if (step === 1 && areas.length === 0) return "Pick at least one area where you work.";
+    if (step === 0) {
+      const bizCheck = containsContactInfo(f.businessName);
+      if (bizCheck.blocked) return bizCheck.reason;
+    }
+    if (step === 2) {
+      const bioCheck = containsContactInfo(f.bio);
+      if (bioCheck.blocked) return bioCheck.reason;
+    }
     if (step === 3) {
       if (!f.service.trim()) return "Please say what service you offer.";
       if (!(Number(f.min) > 0)) return "Please enter the price you start from.";
@@ -81,7 +90,7 @@ function JoinForm() {
     if (!last) return setStep(step + 1);
     const error = await act(() => registerArtisan({ ...f, areaIds: areas, minNaira: Number(f.min), maxNaira: f.max ? Number(f.max) : null }));
     if (error) return setErr(error);
-    router.push("/artisan");
+    router.push("/account");
   }
 
   return (
@@ -110,7 +119,7 @@ function JoinForm() {
                     {TRADES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                   </select>
                 </Field>
-                <Field label="Phone number" hint="Customers see it only after they pay you.">
+                <Field label="Phone number" hint="Private for Sabihand team verification only. Never shown to customers.">
                   <input type="tel" inputMode="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} className={inputCls} placeholder="0803 123 4567" />
                 </Field>
               </>

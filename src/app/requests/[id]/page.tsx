@@ -55,7 +55,7 @@ function Detail() {
   }, [state, viewer, id, router]);
 
   const b: Booking | undefined = state.bookings.find((x) => x.id === id);
-  if (!b) return <Card className="p-10 text-center"><h1 className="text-2xl font-extrabold">Request not found</h1><p className="mt-1 text-slate">It may belong to another account.</p><Link href="/requests" className="mt-3 inline-block font-bold text-link">Back to requests</Link></Card>;
+  if (!b) return <Card className="p-10 text-center"><h1 className="text-2xl font-extrabold">Request not found</h1><p className="mt-1 text-slate">It may belong to another account.</p><Link href="/jobs" className="mt-3 inline-block font-bold text-link">Back to jobs</Link></Card>;
 
   const artisan = state.artisans.find((a) => a.id === b.artisanId);
   const payment = state.payments.find((p) => p.bookingId === b.id);
@@ -63,8 +63,7 @@ function Detail() {
   const actor = actorOn(state, b, viewer);
   const can = (to: Parameters<typeof nextActions>[0]) => (actor ? nextActions(b.status, actor) : []).includes(to);
   const act2 = async (fn: () => Promise<{ error: string | null }>) => setErr(await act(fn));
-  const back = actor === "artisan" ? "/artisan" : actor === "admin" ? "/admin" : "/requests";
-  const showPrivacy = actor === "customer" ? artisan?.phone : actor === "artisan" ? b.customerPhone : "";
+  const back = actor === "artisan" ? "/jobs" : actor === "admin" ? "/admin" : "/jobs";
   const quoteKobo = quoteNaira ? nairaToKobo(Number(quoteNaira)) : 0;
 
   async function pay() {
@@ -151,11 +150,9 @@ function Detail() {
           <div className="space-y-3">
             <ErrorNote message={err} />
             {paid && actor === "customer" && b.status === "confirmed" && <p className="rounded-2xl bg-verified-soft p-3 text-sm font-semibold text-verified">Payment received. It is held safely until you confirm the job.</p>}
-            {showPrivacy && b.status !== "pending_response" && payment && (
-              <p className="rounded-2xl bg-mist p-3 text-sm">
-                <span className="font-bold text-muted">{actor === "customer" ? `${artisan?.name}'s phone` : `${b.customerName}'s phone`}</span>
-                <br />
-                <a href={`tel:${showPrivacy}`} className="font-display text-lg font-extrabold">{showPrivacy}</a>
+            {actor !== "admin" && (
+              <p className="rounded-2xl border border-line bg-mist px-3 py-2.5 text-xs text-slate">
+                Phone numbers and external contact details stay hidden on Sabihand. Use the live chat on this job to coordinate.
               </p>
             )}
 

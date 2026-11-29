@@ -26,11 +26,9 @@ export async function GET(req: Request) {
     return Response.json({ ok: true, to: `/auth/verify${q.size ? `?${q}` : ""}` }, { headers });
   }
   welcomeOnce(viewer);
-  let to = "/artisans";
+  let to = "/feeds";
   const artisan = await isArtisanAccount(viewer.id);
-  // An artisan asked for the customer pages (search, requests) goes to their dashboard instead.
   if (want && !(artisan && /^\/(artisans|requests)(\?|$)/.test(want))) to = want;
-  else if (artisan) to = "/artisan";
-  else if (as === "artisan") to = "/artisan/join";
+  else if (!artisan && as === "artisan") to = "/artisan/join";
   return Response.json({ ok: true, to }, { headers });
 }

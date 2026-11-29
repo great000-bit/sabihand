@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { areaLabel, areaSummary, tradeById } from "@/lib/catalog";
 import { formatPriceRange } from "@/lib/money";
 import { createRequest } from "@/server/actions";
+import { containsContactInfo } from "@/lib/contact-guard";
 import { normalisePhone } from "@/lib/phone";
 import { Avatar, PinIcon, RatingLine, TRADE_GRADIENT } from "@/components/artisan-card";
 import { Rise } from "@/components/motion";
@@ -75,11 +76,15 @@ export default function ArtisanProfile() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!normalisePhone(phone)) return setError("Enter a Nigerian mobile number the artisan can reach you on, like 0803 123 4567.");
+    const tCheck = containsContactInfo(title);
+    if (tCheck.blocked) return setError(tCheck.reason);
+    const dCheck = containsContactInfo(description);
+    if (dCheck.blocked) return setError(dCheck.reason);
+    if (!normalisePhone(phone)) return setError("Enter a Nigerian mobile number for private verification, like 0803 123 4567.");
     const err = await act(() => createRequest({ artisanId: a!.id, areaId: selectedArea, title, description, preferredDate: date || "Flexible", phone }));
     if (err) return setError(err);
     setError(null);
-    router.push("/requests");
+    router.push("/jobs");
   }
 
   const [from, to] = TRADE_GRADIENT[a.trade];
@@ -130,17 +135,6 @@ export default function ArtisanProfile() {
             </div>
           </section>
         </Rise>
-
-        {a.phone && !own && (
-          <Rise>
-            <p className="rounded-3xl bg-panel p-5 text-white">
-              <span className="text-sm font-bold text-gold">Contact</span>
-              <br />
-              <a href={`tel:${a.phone}`} className="font-display text-xl font-extrabold">{a.phone}</a>
-              <span className="mt-1 block text-sm text-[#c9d4ee]">Shown because you have paid for a job with {first}.</span>
-            </p>
-          </Rise>
-        )}
 
         <Rise>
           <Section title="About">
@@ -276,7 +270,7 @@ export default function ArtisanProfile() {
                 <Field label="Preferred date (optional)">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
                 </Field>
-                <Field label="Your phone number" hint="Shared with the artisan only after you pay.">
+                <Field label="Your phone number" hint="Kept private for Sabihand safety & verification. Never shown to other users.">
                   <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} placeholder="0803 123 4567" required />
                 </Field>
                 <ErrorNote message={error} />

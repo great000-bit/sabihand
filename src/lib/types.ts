@@ -189,3 +189,80 @@ export interface AppState {
   reviews: Review[];
   reports: Report[];
 }
+
+export interface FeedComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  artisanId?: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface FeedPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: "artisan" | "customer";
+  artisanId?: string;
+  artisanBusinessName?: string;
+  artisanVerified?: boolean;
+  artisanPhotoId?: string;
+  trade?: Trade;
+  areaId?: string;
+  body: string;
+  imageId?: string;
+  createdAt: string;
+  likeCount: number;
+  likedByMe: boolean;
+  comments: FeedComment[];
+}
+
+export type OpenJobStatus = "open" | "assigned" | "closed";
+
+export interface JobQuote {
+  id: string;
+  jobId: string;
+  artisanId: string;
+  artisanName: string;
+  businessName: string;
+  artisanVerified?: boolean;
+  artisanPhotoId?: string;
+  amountKobo: number;
+  description: string;
+  proposedDate: string;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+}
+
+export interface OpenJob {
+  id: string;
+  customerId: string;
+  customerName: string;
+  trade: Trade;
+  areaId: string;
+  title: string;
+  description: string;
+  budgetKobo: number | null;
+  preferredDate: string;
+  status: OpenJobStatus;
+  assignedBookingId?: string;
+  createdAt: string;
+  quotes: JobQuote[];
+}
+
+export interface ChatThreadSummary {
+  bookingId: string;
+  title: string;
+  trade: Trade;
+  areaId: string;
+  status: BookingStatus;
+  otherName: string;
+  otherArtisanId?: string;
+  otherVerified?: boolean;
+  otherPhotoId?: string;
+  lastMessage?: string;
+  lastMessageAt?: string;
+  unread: number;
+}

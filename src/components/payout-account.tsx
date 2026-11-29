@@ -13,7 +13,6 @@ export function PayoutAccount({ me }: { me: Artisan }) {
   const [open, setOpen] = useState(!me.bank);
   const [banks, setBanks] = useState<{ name: string; code: string }[]>([]);
   const [f, setF] = useState({ bankName: me.bank?.bankName ?? "", bankCode: me.bank?.bankCode ?? "", accountNumber: me.bank?.accountNumber ?? "", accountName: me.bank?.accountName ?? "" });
-  // The name the bank returned for the number and bank now in the form. "" until a lookup succeeds.
   const [found, setFound] = useState<{ name: string; for: string } | null>(null);
   const [looking, setLooking] = useState(false);
   const [lookErr, setLookErr] = useState<string | null>(null);

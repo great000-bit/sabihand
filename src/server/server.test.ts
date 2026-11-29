@@ -35,14 +35,15 @@ describe("what each person receives", () => {
     expect(out.reviews.map((r) => r.id)).toEqual(["r1"]);
     expect(visibleTo(state(), null).bookings).toHaveLength(0);
   });
-  it("keeps phone numbers private until the booking is paid, for both sides", () => {
+  it("keeps phone numbers hidden everywhere, even after payment, except to admins and own artisan profile", () => {
     const before = state();
     expect(visibleTo(before, v("cust")).artisans[0].phone).toBe("");
     expect(visibleTo(before, v("owner")).bookings[0].customerPhone).toBe("");
     const after = state({ payments: [paid] });
-    expect(visibleTo(after, v("cust")).artisans[0].phone).toBe("+2348031111111");
-    expect(visibleTo(after, v("owner")).bookings[0].customerPhone).toBe("+2348032222222");
+    expect(visibleTo(after, v("cust")).artisans[0].phone).toBe("");
+    expect(visibleTo(after, v("owner")).bookings[0].customerPhone).toBe("");
     expect(visibleTo(after, v("stranger")).artisans[0].phone).toBe("");
+    expect(visibleTo(after, v("boss", true)).bookings[0].customerPhone).toBe("+2348032222222");
   });
   it("shows the owner their own profile in full, and the admin everything", () => {
     const own = visibleTo(state(), v("owner"));

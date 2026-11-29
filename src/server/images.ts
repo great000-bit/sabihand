@@ -31,10 +31,19 @@ export async function ownsImage(ownerId: string, id: string): Promise<boolean> {
   return r.length > 0;
 }
 
-/** Deletes this person's photos that no longer belong to their profile. Photos from the last ten minutes are kept: they may be mid-upload. */
+/** Deletes this person's photos that no longer belong to their profile or feed posts. Photos from the last ten minutes are kept: they may be mid-upload. */
 export async function pruneImages(ownerId: string): Promise<void> {
   const db = sql();
-  const rows = (await db`select doc from app.artisans where owner_id = ${ownerId} limit 1`) as { doc: { photoId?: string; portfolio?: { imageId: string }[] } }[];
-  const keep = [rows[0]?.doc.photoId, ...(rows[0]?.doc.portfolio ?? []).map((p) => p.imageId)].filter((x): x is string => Boolean(x));
+  const [rawRows, rawFeedRows] = await Promise.all([
+    db`select doc from app.artisans where owner_id = ${ownerId} limit 1`,
+    db`select image_id from app.feed_posts where author_id = ${ownerId} and image_id is not null`,
+  ]);
+  const rows = rawRows as { doc: { photoId?: string; portfolio?: { imageId: string }[] } }[];
+  const feedRows = rawFeedRows as { image_id: string }[];
+  const keep = [
+    rows[0]?.doc.photoId,
+    ...(rows[0]?.doc.portfolio ?? []).map((p) => p.imageId),
+    ...feedRows.map((f) => f.image_id),
+  ].filter((x): x is string => Boolean(x));
   await db`delete from app.images where owner_id = ${ownerId} and created_at < now() - interval '10 minutes' and not (id = any(${keep}))`;
 }

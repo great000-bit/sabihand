@@ -1,4 +1,5 @@
-import type { Viewer } from "@/lib/types";
+import type { ChatThreadSummary, Viewer } from "@/lib/types";
+import { containsContactInfo } from "@/lib/contact-guard";
 import { sql } from "./db";
 import { newId } from "./ids";
 
@@ -74,6 +75,8 @@ export async function saveMessage(bookingId: string, senderId: string, bodyRaw: 
   const body = typeof bodyRaw === "string" ? bodyRaw.trim() : "";
   if (!body) return { error: "Type a message first." };
   if (body.length > MAX_MESSAGE_LENGTH) return { error: `Messages can be up to ${MAX_MESSAGE_LENGTH} characters.` };
+  const contact = containsContactInfo(body);
+  if (contact.blocked) return { error: contact.reason! };
   const clientId = typeof clientIdRaw === "string" && /^[\w-]{8,64}$/.test(clientIdRaw) ? clientIdRaw : null;
   const db = sql();
   const recent = (await db`select count(*)::int as n from app.messages where sender_id = ${senderId} and created_at > now() - interval '1 minute'`) as { n: number }[];
@@ -95,4 +98,77 @@ export async function unreadByBooking(userId: string): Promise<Record<string, nu
     where (b.customer_id = ${userId} or a.owner_id = ${userId}) and m.sender_id <> ${userId} and m.seq > coalesce(r.last_seq, 0)
     group by m.booking_id`) as { booking_id: string; n: number }[];
   return Object.fromEntries(rows.map((r) => [r.booking_id, r.n]));
+}
+
+/** Conversation summaries across all bookings involving this signed-in user, newest activity first. */
+export async function listChatThreads(userId: string): Promise<ChatThreadSummary[]> {
+  const rows = (await sql()`
+    select
+      b.id as booking_id,
+      b.doc->>'title' as title,
+      b.doc->>'trade' as trade,
+      b.doc->>'areaId' as area_id,
+      b.status,
+      b.customer_id,
+      b.doc->>'customerName' as customer_name,
+      a.id as artisan_id,
+      a.owner_id as artisan_owner_id,
+      a.doc->>'businessName' as business_name,
+      (a.doc->'verification'->>'status' = 'verified') as artisan_verified,
+      a.doc->>'photoId' as artisan_photo_id,
+      last_m.body as last_message,
+      coalesce(last_m.created_at, b.created_at) as sort_at,
+      last_m.created_at as last_message_at,
+      coalesce(unread.n, 0)::int as unread
+    from app.bookings b
+    join app.artisans a on a.id = b.artisan_id
+    left join lateral (
+      select body, created_at from app.messages m
+      where m.booking_id = b.id
+      order by m.seq desc
+      limit 1
+    ) last_m on true
+    left join lateral (
+      select count(*)::int as n
+      from app.messages m
+      left join app.chat_reads r on r.booking_id = m.booking_id and r.user_id = ${userId}
+      where m.booking_id = b.id and m.sender_id <> ${userId} and m.seq > coalesce(r.last_seq, 0)
+    ) unread on true
+    where b.customer_id = ${userId} or a.owner_id = ${userId}
+    order by sort_at desc
+  `) as {
+    booking_id: string;
+    title: string;
+    trade: ChatThreadSummary["trade"];
+    area_id: string;
+    status: ChatThreadSummary["status"];
+    customer_id: string;
+    customer_name: string;
+    artisan_id: string;
+    artisan_owner_id: string;
+    business_name: string;
+    artisan_verified: boolean;
+    artisan_photo_id: string | null;
+    last_message: string | null;
+    last_message_at: string | Date | null;
+    unread: number;
+  }[];
+
+  return rows.map((r) => {
+    const isCustomer = r.customer_id === userId;
+    return {
+      bookingId: r.booking_id,
+      title: r.title || "Booking",
+      trade: r.trade,
+      areaId: r.area_id,
+      status: r.status,
+      otherName: isCustomer ? r.business_name : r.customer_name,
+      otherArtisanId: isCustomer ? r.artisan_id : undefined,
+      otherVerified: isCustomer ? Boolean(r.artisan_verified) : undefined,
+      otherPhotoId: isCustomer ? r.artisan_photo_id ?? undefined : undefined,
+      lastMessage: r.last_message ?? undefined,
+      lastMessageAt: r.last_message_at ? new Date(r.last_message_at).toISOString() : undefined,
+      unread: r.unread,
+    };
+  });
 }

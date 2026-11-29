@@ -87,6 +87,25 @@ export async function registerArtisan(i: { name: string; businessName: string; p
   });
 }
 
+export async function updateArtisanProfile(
+  artisanId: string,
+  i: { businessName: string; bio: string; availability: string; areaIds: string[] },
+) {
+  return mutate((s, c) =>
+    eng.updateArtisanProfile(
+      s,
+      str(artisanId, 60),
+      {
+        businessName: str(i.businessName, 80),
+        bio: str(i.bio, 600),
+        availability: str(i.availability, 120),
+        areaIds: Array.isArray(i.areaIds) ? i.areaIds.slice(0, 200).map((a) => str(a, 64)) : [],
+      },
+      c,
+    ),
+  );
+}
+
 export async function createRequest(i: { artisanId: string; areaId: string; title: string; description: string; preferredDate: string; phone: string }) {
   return mutate((s, c) =>
     eng.createRequest(s, { artisanId: str(i.artisanId, 60), areaId: str(i.areaId, 40), title: str(i.title, 120), description: str(i.description, 2000), preferredDate: str(i.preferredDate, 40) || "Flexible", phone: str(i.phone, 30) }, c),

@@ -1,13 +1,8 @@
 import { redirect } from "next/navigation";
-import { getViewer } from "@/server/session";
-import { isArtisanAccount } from "@/server/roles";
-import Requests from "./list";
 
-export const metadata = { title: "My requests" };
+export const metadata = { title: "Jobs" };
 
-/** A customer's own bookings. Artisan accounts see their jobs on their dashboard. */
-export default async function Page() {
-  const v = await getViewer();
-  if (v && !v.isAdmin && (await isArtisanAccount(v.id))) redirect("/artisan");
-  return <Requests />;
+/** Legacy requests list now lives under /jobs alongside the Open Job Board. */
+export default function Page() {
+  redirect("/jobs");
 }

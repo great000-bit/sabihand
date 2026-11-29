@@ -24,7 +24,7 @@ const csp = [
   "font-src 'self' data: https://fonts.gstatic.com",
   `connect-src 'self'${authOrigin}${dev ? " ws: http://localhost:*" : ""}`,
   "frame-src 'none'",
-  "frame-ancestors 'none'",
+  "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.usercontent.goog",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -37,14 +37,14 @@ const security = [
   { key: "Content-Security-Policy", value: csp },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=(), geolocation=(self)" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), payment=(), usb=(), serial=(), geolocation=(self)" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "X-DNS-Prefetch-Control", value: "off" },
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   poweredByHeader: false,
   async headers() {
     return [

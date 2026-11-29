@@ -57,7 +57,7 @@ export function noticesFor(before: AppState, after: AppState): Notice[] {
       out.push(cust({ subject: `${who} cannot take ${b.title}`, lines: [`${who} is not able to take this job.`, "Other verified artisans near you can."], path: "/artisans", cta: "Find another artisan" }));
     } else if (b.status === "confirmed") {
       out.push(cust({ subject: "Payment received", lines: [`Your payment for ${b.title} is held safely. ${who} can start work now.`], path: jobPath, cta: "See the booking" }));
-      out.push(art({ subject: `Paid: ${b.title}`, lines: [`${b.customerName} has paid for ${b.title}. The money is held by Sabihand and released when the job is confirmed.`, "You can see the customer's phone number now."], path: jobPath, cta: "Start the job" }));
+      out.push(art({ subject: `Paid: ${b.title}`, lines: [`${b.customerName} has paid for ${b.title}. The money is held by Sabihand and released when the job is confirmed.`, "Chat is open in Sabihand so you can agree timing and details."], path: jobPath, cta: "Start the job" }));
     } else if (b.status === "in_progress") {
       out.push(cust({ subject: `${who} has started ${b.title}`, lines: [`${who} has started work on ${b.title}.`], path: jobPath, cta: "See the booking" }));
     } else if (b.status === "completed") {
@@ -82,7 +82,7 @@ export function noticesFor(before: AppState, after: AppState): Notice[] {
   for (const a of after.artisans) {
     const was = old.get(a.id);
     if (!was) {
-      out.push({ toUserId: a.ownerId, audience: "artisan", subject: "Your Sabihand artisan profile is live", lines: [`Welcome, ${a.name}. Customers near you can now find ${a.businessName || "you"}.`, "Get verified to show the Verified badge, and add your bank details so we can pay you."], path: "/artisan", cta: "Open your dashboard" });
+      out.push({ toUserId: a.ownerId, audience: "artisan", subject: "Your Sabihand artisan profile is live", lines: [`Welcome, ${a.name}. Customers near you can now find ${a.businessName || "you"}.`, "Get verified to show the Verified badge, and add your bank details so we can pay you."], path: "/account", cta: "Open your account" });
       out.push({ toUserId: ADMINS, subject: `New artisan: ${a.businessName || a.name}`, lines: [`${a.name} joined as an artisan (${tradeById(a.trade)?.label ?? a.trade}).`, "Check their details when they ask to be verified."], path: "/admin", cta: "Open admin" });
       continue;
     }
@@ -92,7 +92,7 @@ export function noticesFor(before: AppState, after: AppState): Notice[] {
       continue;
     }
     if (a.verification.status === "verified") out.push({ toUserId: a.ownerId, audience: "artisan", subject: "You are verified on Sabihand", lines: ["Our team checked your details and your profile now shows the Verified badge.", "Customers search verified artisans first."], path: `/artisans/${a.id}`, cta: "See your profile" });
-    else if (a.verification.status === "rejected") out.push({ toUserId: a.ownerId, audience: "artisan", subject: "Your verification needs attention", lines: ["We could not verify your profile yet.", ...(a.verification.note ? [`Note from our team: ${a.verification.note}`] : [])], path: "/artisan", cta: "Open your dashboard" });
+    else if (a.verification.status === "rejected") out.push({ toUserId: a.ownerId, audience: "artisan", subject: "Your verification needs attention", lines: ["We could not verify your profile yet.", ...(a.verification.note ? [`Note from our team: ${a.verification.note}`] : [])], path: "/account", cta: "Open your account" });
   }
   const oldPay = new Map(before.payments.map((p) => [p.id, p]));
   for (const p of after.payments) {
@@ -100,7 +100,7 @@ export function noticesFor(before: AppState, after: AppState): Notice[] {
     const b = after.bookings.find((x) => x.id === p.bookingId);
     const a = b && owner(b.artisanId);
     if (!a || !b) continue;
-    out.push({ toUserId: a.ownerId, audience: "artisan", subject: `We sent your money for ${b.title}`, lines: [`${formatNaira(p.amountKobo - p.commissionKobo)} is on its way to your bank account for ${b.title}.`, `Transfer reference: ${p.payout.reference}`], path: "/artisan", cta: "See your payouts" });
+    out.push({ toUserId: a.ownerId, audience: "artisan", subject: `We sent your money for ${b.title}`, lines: [`${formatNaira(p.amountKobo - p.commissionKobo)} is on its way to your bank account for ${b.title}.`, `Transfer reference: ${p.payout.reference}`], path: "/account", cta: "See your payouts" });
   }
 
   const oldReports = new Set(before.reports.map((r) => r.id));

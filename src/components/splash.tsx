@@ -40,7 +40,7 @@ export function SignInSplash({ lookup }: { lookup: string }) {
           // No session means the sign-in did not finish: there is nothing to wait for, say so now.
           if (!r.ok) go();
         })
-        .catch(() => (retry ? ask(false) : void (to = "/artisans")));
+        .catch(() => (retry ? ask(false) : void (to = "/feeds")));
     void ask(true);
     const tick = (now: number) => {
       // The letters are drawn by CSS from the first paint, which can be well before this script has loaded on a slow

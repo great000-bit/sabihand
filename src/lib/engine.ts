@@ -4,6 +4,7 @@ import { actorOn } from "./access";
 import { commissionKobo } from "./money";
 import { normalisePhone } from "./phone";
 import { MAX_AREAS, TRADES, areaById } from "./catalog";
+import { assertNoContactInfo } from "./contact-guard";
 
 /**
  * Every function takes the current state and returns the next one, or throws an Error whose
@@ -59,6 +60,8 @@ export function createRequest(
   if (!phone) throw new Error("Enter a Nigerian mobile number the artisan can reach you on, like 0803 123 4567.");
   if (!input.title.trim()) throw new Error("Add a short title for the job.");
   if (input.description.trim().length < 10) throw new Error("Describe the job in a few words so the artisan can quote.");
+  assertNoContactInfo(input.title, "Job title");
+  assertNoContactInfo(input.description, "Job description");
   if (!a.areaIds.includes(input.areaId)) throw new Error("This artisan does not serve that area.");
   const booking: Booking = {
     id: ctx.id("b"),
@@ -82,6 +85,7 @@ export function sendQuote(state: AppState, bookingId: string, q: { amountKobo: n
   as(state, bookingId, ctx, ["artisan"]);
   if (!Number.isInteger(q.amountKobo) || q.amountKobo <= 0) throw new Error("Enter a price greater than zero.");
   if (!q.description.trim()) throw new Error("Say what the price covers.");
+  assertNoContactInfo(q.description, "Quote description");
   return move(state, bookingId, "accepted", "artisan", ctx, "Quote sent", {
     quote: { amountKobo: q.amountKobo, description: q.description.trim(), proposedDate: q.proposedDate, sentAt: ctx.now },
   });
@@ -170,6 +174,7 @@ export function submitReview(state: AppState, bookingId: string, rating: number,
   if (b.status !== "completed") throw new Error("You can review a job once it is completed.");
   if (state.reviews.some((r) => r.bookingId === bookingId)) throw new Error("This job already has a review.");
   if (![1, 2, 3, 4, 5].includes(rating)) throw new Error("Choose a rating from 1 to 5.");
+  assertNoContactInfo(text, "Review");
   const review: Review = { id: ctx.id("rv"), bookingId, artisanId: b.artisanId, customerName: b.customerName, rating: rating as Review["rating"], text: text.trim(), createdAt: ctx.now };
   return { ...state, reviews: [review, ...state.reviews] };
 }
@@ -277,6 +282,10 @@ export function registerArtisan(
   if (!(input.service.minNaira > 0)) throw new Error("Add one service with a starting price.");
   if (!input.service.title.trim()) throw new Error("Say what your first service is.");
   if (input.service.maxNaira !== null && input.service.maxNaira < input.service.minNaira) throw new Error("The top of your price range cannot be below the starting price.");
+  assertNoContactInfo(input.businessName, "Business name");
+  assertNoContactInfo(input.bio, "About your work");
+  assertNoContactInfo(input.availability, "Availability");
+  assertNoContactInfo(input.service.title, "Service title");
   const a: Artisan = {
     id: ctx.id("a"),
     ownerId: ctx.user.id,
@@ -293,4 +302,30 @@ export function registerArtisan(
     joinedAt: ctx.now,
   };
   return { ...state, artisans: [...state.artisans, a] };
+}
+
+export function updateArtisanProfile(
+  state: AppState,
+  artisanId: string,
+  input: { businessName: string; bio: string; availability: string; areaIds: string[] },
+  ctx: Ctx,
+): AppState {
+  const a = mustFind(state.artisans, artisanId, "Artisan");
+  if (a.ownerId !== ctx.user.id) throw new Error(DENIED);
+  if (!input.businessName.trim()) throw new Error("Add your business name.");
+  if (input.areaIds.length === 0 || !input.areaIds.every((id) => areaById(id))) throw new Error("Choose at least one area you serve.");
+  if (new Set(input.areaIds).size > MAX_AREAS) throw new Error(`Choose at most ${MAX_AREAS} areas.`);
+  assertNoContactInfo(input.businessName, "Business name");
+  assertNoContactInfo(input.bio, "About your work");
+  assertNoContactInfo(input.availability, "Availability");
+  return {
+    ...state,
+    artisans: replace(state.artisans, {
+      ...a,
+      businessName: input.businessName.trim(),
+      bio: input.bio.trim(),
+      availability: input.availability.trim() || "Ask the artisan",
+      areaIds: [...new Set(input.areaIds)],
+    }),
+  };
 }

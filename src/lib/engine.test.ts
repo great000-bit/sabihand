@@ -309,3 +309,32 @@ describe("nationwide launch", () => {
     expect(searchArtisans({ artisans: [ph, lagos], reviews: [] }, { stateId: "rivers" }).map((a) => a.id)).toEqual(["p1"]);
   });
 });
+
+describe("contact details in free text", () => {
+  it("rejects phone numbers in a request description, and allows prices", () => {
+    expect(() => e.createRequest(empty(), { ...request, description: "Fix the tap, call me on 0803 123 4567" }, as(customer))).toThrow(/contact information/);
+    expect(() => e.createRequest(empty(), { ...request, title: "Leak", description: "my whatsapp: zero eight zero three 123 4567" }, as(customer))).toThrow(/contact information/);
+    const ok = e.createRequest(empty(), { ...request, description: "Fix tap for ₦15,000 before Friday" }, as(customer));
+    expect(ok.bookings[0].description).toContain("₦15,000");
+  });
+  it("rejects contact info in artisan bios and quotes", () => {
+    expect(() =>
+      e.registerArtisan(
+        empty([]),
+        {
+          name: "Tunde",
+          businessName: "Bello Works",
+          phone: "0803 123 4567",
+          trade: "electrical",
+          areaIds: ["lagos-yaba"],
+          bio: "Reach me on 080*312*34567",
+          availability: "Mon-Sat",
+          service: { title: "Wiring", minNaira: 5000, maxNaira: 10000 },
+        },
+        as(owner),
+      ),
+    ).toThrow(/contact information/);
+    const s = e.createRequest(empty(), request, as(customer));
+    expect(() => e.sendQuote(s, s.bookings[0].id, { amountKobo: 500000, description: "Call o8o31234567 for details", proposedDate: "2026-11-01" }, as(owner))).toThrow(/contact information/);
+  });
+});

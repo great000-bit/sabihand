@@ -99,9 +99,7 @@ export function visibleTo(all: AppState, viewer: Viewer | null): AppState {
   const admin = viewer?.isAdmin === true;
   const mine = new Set(all.artisans.filter((a) => viewer && a.ownerId === viewer.id).map((a) => a.id));
   const bookings = all.bookings.filter((b) => admin || (viewer && b.customerId === viewer.id) || mine.has(b.artisanId));
-  const paid = new Set(all.payments.map((p) => p.bookingId));
   const payments = all.payments.filter((p) => bookings.some((b) => b.id === p.bookingId));
-  const phoneOf = new Set(bookings.filter((b) => paid.has(b.id) && viewer && b.customerId === viewer.id).map((b) => b.artisanId));
   return {
     artisans: all.artisans.map((a) => {
       const own = mine.has(a.id);
@@ -109,12 +107,12 @@ export function visibleTo(all: AppState, viewer: Viewer | null): AppState {
       return {
         ...a,
         ownerId: own ? a.ownerId : "",
-        phone: full || phoneOf.has(a.id) ? a.phone : "",
+        phone: full ? a.phone : "",
         bank: full ? a.bank : undefined,
         verification: full ? a.verification : { ...a.verification, note: undefined },
       };
     }),
-    bookings: bookings.map((b) => (admin || (viewer && b.customerId === viewer.id) || paid.has(b.id) ? b : { ...b, customerPhone: "" })),
+    bookings: bookings.map((b) => (admin ? b : { ...b, customerPhone: "" })),
     payments,
     reviews: admin ? all.reviews : all.reviews.filter((r) => !r.hidden),
     reports: admin ? all.reports : [],
