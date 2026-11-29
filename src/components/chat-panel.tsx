@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { refreshUnread } from "@/lib/unread";
-import { containsContactInfo } from "@/lib/contact-guard";
+import { containsContactInfoWithHistory } from "@/lib/contact-guard";
 
 interface Msg {
   id: string;
@@ -124,7 +124,8 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
   function send() {
     const body = text.trim();
     if (!body || body.length > MAX) return;
-    const contact = containsContactInfo(body);
+    const recentMine = msgs.filter((m) => m.senderId === viewerId && !m.state).slice(-4).map((m) => m.body);
+    const contact = containsContactInfoWithHistory(body, recentMine);
     if (contact.blocked) {
       setError(contact.reason);
       return;

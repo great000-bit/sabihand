@@ -1,4 +1,4 @@
-import { SEED_ARTISANS, SEED_FEED_POSTS, SEED_REVIEWS } from "@/lib/community-seed";
+import { SEED_ARTISANS, SEED_FEED_POSTS } from "@/lib/community-seed";
 import type { FeedComment, FeedPost, JobQuote, OpenJob } from "@/lib/types";
 import { dbConfigured, sql } from "./db";
 
@@ -6,7 +6,7 @@ let v2Ready: Promise<void> | null = null;
 
 /**
  * Idempotently provisions Sabihand v2/v3 social feed & open-job tables on the connected Postgres database
- * and seeds the starter community profiles + 100 feed posts if not yet present.
+ * and seeds the 24 starter community profiles + 100 feed posts whenever any seed posts are missing.
  */
 export async function ensureV2Tables(): Promise<void> {
   if (!dbConfigured) return;
@@ -82,32 +82,50 @@ export async function ensureV2Tables(): Promise<void> {
         db`create index if not exists job_quotes_artisan_idx on app.job_quotes (artisan_id)`,
       ]);
 
-      // Seed starter Nigerian artisan profiles, reviews, and 100 community feed posts once when missing
-      const existingSeed = (await db`select 1 from app.feed_posts where id = 'fp-seed-001' limit 1`) as unknown[];
-      if (existingSeed.length === 0) {
+      // Seed starter Nigerian artisan profiles and 100 community feed posts idempotently.
+      // Check both total seed count and whether Pinterest image paths are already synced.
+      const [{ n, pin_count }] = (await db`
+        select
+          count(*) filter (where id like 'fp-seed-%')::int as n,
+          count(*) filter (where id like 'fp-seed-%' and image_id like '/artisans/feed/pin-%')::int as pin_count
+        from app.feed_posts
+      `) as { n: number; pin_count: number }[];
+
+      if (n < SEED_FEED_POSTS.length || pin_count === 0) {
         const seedArtisanOps = SEED_ARTISANS.map((a) =>
           db`insert into app.artisans (id, owner_id, trade, status, area_ids, doc, created_at)
              values (${a.id}, ${a.ownerId}, ${a.trade}, ${a.verification.status}, ${a.areaIds}, ${JSON.stringify(a)}::jsonb, ${a.joinedAt}::timestamptz)
-             on conflict (id) do nothing`,
+             on conflict do nothing`,
         );
-        const seedReviewOps = SEED_REVIEWS.map((r) =>
-          db`insert into app.reviews (id, booking_id, artisan_id, doc, created_at)
-             values (${r.id}, ${r.bookingId}, ${r.artisanId}, ${JSON.stringify(r)}::jsonb, ${r.createdAt}::timestamptz)
-             on conflict (id) do nothing`,
+        await db.transaction(seedArtisanOps);
+
+        const artisanRows = (await db`select id from app.artisans where id like 'a_sample_seed_%'`) as { id: string }[];
+        const validArtisanIds = new Set(artisanRows.map((r) => r.id));
+
+        const postOps = SEED_FEED_POSTS.map((p) => {
+          const linkedArtisanId = p.artisanId && validArtisanIds.has(p.artisanId) ? p.artisanId : null;
+          return db`insert into app.feed_posts (id, author_id, author_name, author_role, artisan_id, trade, area_id, body, image_id, seed_likes, created_at)
+             values (${p.id}, ${p.authorId}, ${p.authorName}, ${p.authorRole}, ${linkedArtisanId}, ${p.trade ?? null}, ${p.areaId ?? null}, ${p.body}, ${p.imageId ?? null}, ${p.likeCount}, ${p.createdAt}::timestamptz)
+             on conflict (id) do update set
+               image_id = excluded.image_id,
+               seed_likes = excluded.seed_likes,
+               artisan_id = coalesce(app.feed_posts.artisan_id, excluded.artisan_id)`;
+        });
+        for (let i = 0; i < postOps.length; i += 50) {
+          await db.transaction(postOps.slice(i, i + 50));
+        }
+
+        const commentOps = SEED_FEED_POSTS.flatMap((p) =>
+          p.comments.map((c) => {
+            const linkedArtisanId = c.artisanId && validArtisanIds.has(c.artisanId) ? c.artisanId : null;
+            return db`insert into app.feed_comments (id, post_id, author_id, author_name, artisan_id, body, created_at)
+               values (${c.id}, ${c.postId}, ${c.authorId}, ${c.authorName}, ${linkedArtisanId}, ${c.body}, ${c.createdAt}::timestamptz)
+               on conflict (id) do nothing`;
+          }),
         );
-        const seedPostOps = SEED_FEED_POSTS.map((p) =>
-          db`insert into app.feed_posts (id, author_id, author_name, author_role, artisan_id, trade, area_id, body, image_id, seed_likes, created_at)
-             values (${p.id}, ${p.authorId}, ${p.authorName}, ${p.authorRole}, ${p.artisanId ?? null}, ${p.trade ?? null}, ${p.areaId ?? null}, ${p.body}, ${p.imageId ?? null}, ${p.likeCount}, ${p.createdAt}::timestamptz)
-             on conflict (id) do nothing`,
-        );
-        const seedCommentOps = SEED_FEED_POSTS.flatMap((p) =>
-          p.comments.map((c) =>
-            db`insert into app.feed_comments (id, post_id, author_id, author_name, artisan_id, body, created_at)
-               values (${c.id}, ${c.postId}, ${c.authorId}, ${c.authorName}, ${c.artisanId ?? null}, ${c.body}, ${c.createdAt}::timestamptz)
-               on conflict (id) do nothing`,
-          ),
-        );
-        await db.transaction([...seedArtisanOps, ...seedReviewOps, ...seedPostOps, ...seedCommentOps]);
+        if (commentOps.length > 0) {
+          await db.transaction(commentOps);
+        }
       }
     })().catch((e) => {
       v2Ready = null;

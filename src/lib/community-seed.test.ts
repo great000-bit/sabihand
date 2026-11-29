@@ -10,6 +10,7 @@ describe("community seed integrity", () => {
     expect(SEED_ARTISANS.length).toBe(24);
     expect(SEED_FEED_POSTS.length).toBe(100);
     expect(new Set(SEED_ARTISANS.map((a) => a.id)).size).toBe(24);
+    expect(new Set(SEED_ARTISANS.map((a) => a.ownerId)).size).toBe(24);
     expect(new Set(SEED_FEED_POSTS.map((p) => p.id)).size).toBe(100);
 
     const coveredTrades = new Set(SEED_ARTISANS.map((a) => a.trade));

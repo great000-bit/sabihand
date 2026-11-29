@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { Hero } from "@/components/hero";
 import { FindGraphic, JoinGraphic, ProtectGraphic, QuoteGraphic } from "@/components/motion-graphics";
 import { Marquee } from "@/components/marquee";
@@ -5,6 +6,7 @@ import { FeatureRow, Ticks } from "@/components/feature-row";
 import Link from "next/link";
 import { LAUNCH_CITIES, STATES } from "@/lib/catalog";
 import { Eyebrow, LinkButton } from "@/components/ui";
+import { getViewer } from "@/server/session";
 
 const STEPS = [
   ["Find", "You", "Choose a trade and your area. See artisans who work near you, with their price range and verification."],
@@ -13,7 +15,8 @@ const STEPS = [
   ["Confirm", "You", "When the job is done, you confirm and the payment is released. Not happy? Report a problem first."],
 ];
 
-export default function Home() {
+export default async function Home() {
+  if (await getViewer()) redirect("/feeds");
   return (
     <div className="space-y-20 sm:space-y-28">
       <section className="pt-4 sm:pt-10">

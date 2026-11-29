@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { areaById, TRADES } from "@/lib/catalog";
-import { assertNoContactInfo } from "@/lib/contact-guard";
+import { assertNoContactInfo, containsContactInfoWithHistory } from "@/lib/contact-guard";
 import { nairaToKobo } from "@/lib/money";
 import type { Booking, Trade } from "@/lib/types";
 import { dbConfigured, sql } from "./db";
@@ -156,6 +156,15 @@ export async function addFeedComment(postId: string, bodyRaw: string): Promise<A
 
   try {
     await ensureV2Tables();
+    const prevComments = (await sql()`
+      select body from (
+        select body, created_at from app.feed_comments
+        where post_id = ${id} and author_id = ${viewer.id}
+        order by created_at desc limit 4
+      ) t order by created_at asc
+    `) as { body: string }[];
+    const historyCheck = containsContactInfoWithHistory(body, prevComments.map((c) => c.body));
+    if (historyCheck.blocked) return { error: historyCheck.reason };
     const artisan = await viewerArtisan(viewer.id);
     await sql()`
       insert into app.feed_comments (id, post_id, author_id, author_name, artisan_id, body)

@@ -12,7 +12,7 @@ describe("askedFor", () => {
     expect(askedFor("//evil.example")).toBe("");
     expect(askedFor("/\\evil")).toBe("");
   });
-  it("safeNext still falls back to the artisans page", () => expect(safeNext("https://evil.example")).toBe("/artisans"));
+  it("safeNext still falls back to the feeds page", () => expect(safeNext("https://evil.example")).toBe("/feeds"));
 });
 
 describe("continueUrl", () => {

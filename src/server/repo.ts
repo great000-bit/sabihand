@@ -1,4 +1,5 @@
 import type { AppState, Artisan, Booking, Payment, Report, Review, Viewer } from "@/lib/types";
+import { SEED_REVIEWS } from "@/lib/community-seed";
 import { sql } from "./db";
 
 const rows = (r: unknown) => r as { doc: unknown; version: number }[];
@@ -33,11 +34,19 @@ export async function loadAll(): Promise<Snapshot> {
       versions[`${table}:${d.id}`] = r.version;
       return d;
     });
+  const loadedArtisans = take<Artisan>("artisans", artisans);
+  const loadedReviews = take<Review>("reviews", reviews);
+  const artisanIds = new Set(loadedArtisans.map((a) => a.id));
+  const reviewIds = new Set(loadedReviews.map((r) => r.id));
+  const mergedReviews = [
+    ...loadedReviews,
+    ...SEED_REVIEWS.filter((r) => !reviewIds.has(r.id) && artisanIds.has(r.artisanId)),
+  ];
   const state: AppState = {
-    artisans: take<Artisan>("artisans", artisans),
+    artisans: loadedArtisans,
     bookings: take<Booking>("bookings", bookings),
     payments: take<Payment>("payments", payments),
-    reviews: take<Review>("reviews", reviews),
+    reviews: mergedReviews,
     reports: take<Report>("reports", reports),
   };
   return { state, versions };

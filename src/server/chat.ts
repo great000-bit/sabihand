@@ -1,5 +1,5 @@
 import type { ChatThreadSummary, Viewer } from "@/lib/types";
-import { containsContactInfo } from "@/lib/contact-guard";
+import { containsContactInfoWithHistory } from "@/lib/contact-guard";
 import { sql } from "./db";
 import { newId } from "./ids";
 
@@ -75,12 +75,16 @@ export async function saveMessage(bookingId: string, senderId: string, bodyRaw: 
   const body = typeof bodyRaw === "string" ? bodyRaw.trim() : "";
   if (!body) return { error: "Type a message first." };
   if (body.length > MAX_MESSAGE_LENGTH) return { error: `Messages can be up to ${MAX_MESSAGE_LENGTH} characters.` };
-  const contact = containsContactInfo(body);
-  if (contact.blocked) return { error: contact.reason! };
   const clientId = typeof clientIdRaw === "string" && /^[\w-]{8,64}$/.test(clientIdRaw) ? clientIdRaw : null;
   const db = sql();
-  const recent = (await db`select count(*)::int as n from app.messages where sender_id = ${senderId} and created_at > now() - interval '1 minute'`) as { n: number }[];
-  if ((recent[0]?.n ?? 0) >= PER_MINUTE) return { error: "You are sending messages very fast. Wait a moment and try again." };
+  const [recentRate, prevRows] = await Promise.all([
+    db`select count(*)::int as n from app.messages where sender_id = ${senderId} and created_at > now() - interval '1 minute'`,
+    db`select body from (select seq, body from app.messages where booking_id = ${bookingId} and sender_id = ${senderId} order by seq desc limit 4) t order by seq asc`,
+  ]);
+  if (((recentRate as { n: number }[])[0]?.n ?? 0) >= PER_MINUTE) return { error: "You are sending messages very fast. Wait a moment and try again." };
+  const recentBodies = (prevRows as { body: string }[]).map((r) => r.body);
+  const contact = containsContactInfoWithHistory(body, recentBodies);
+  if (contact.blocked) return { error: contact.reason! };
   const inserted = (await db`insert into app.messages (id, booking_id, sender_id, body, client_id) values (${newId("m")}, ${bookingId}, ${senderId}, ${body}, ${clientId})
     on conflict (sender_id, client_id) do nothing returning id, seq, sender_id, body, created_at, client_id`) as Row[];
   if (inserted[0]) return { message: toMessage(inserted[0]) };
