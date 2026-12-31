@@ -124,7 +124,7 @@ function AccountMenu({ guestView = false }: { guestView?: boolean }) {
   }
   return (
     <div className="relative">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" aria-label={`Account menu for ${viewer.name}`} className="flex min-h-10 items-center gap-2 rounded-full border-2 border-line py-0.5 pl-0.5 pr-3 hover:border-ink">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" aria-label={`Account menu for ${viewer.name}`} className="flex min-h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] py-0.5 pl-0.5 pr-3 transition hover:border-white/30 hover:bg-white/[0.08]">
         <Avatar name={viewer.name} image={viewer.image} />
         <span className="hidden max-w-28 truncate text-sm font-bold lg:inline">{viewer.name}</span>
         <span aria-hidden className="text-xs text-muted">▾</span>
@@ -174,8 +174,8 @@ export function Header() {
 
   if (legal(path)) {
     return (
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/10 bg-black/60 py-2 pl-5 pr-2 backdrop-blur-xl">
+      <header className="pointer-events-none sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+        <div className="pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/[0.11] bg-[#141416]/95 py-2 pl-5 pr-2 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
           <Link href="/" aria-label="Sabihand home"><Logo width={132} /></Link>
           <button
             onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
@@ -193,8 +193,8 @@ export function Header() {
   return (
     <>
       {!isThreadsChat && (
-        <header className="z-30 px-3 pt-3 md:sticky md:top-0 sm:px-6">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/10 bg-black/65 py-2 pl-4 pr-2 shadow-[0_10px_40px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:pl-5">
+        <header className="pointer-events-none sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+          <div className="pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/[0.11] bg-[#141416]/95 py-2 pl-4 pr-2 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl sm:pl-5">
             <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0">
               <Logo width={132} />
             </Link>
