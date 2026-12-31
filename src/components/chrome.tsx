@@ -60,12 +60,24 @@ function useDesktopNav(): NavItem[] {
   return items;
 }
 
-const MOBILE_TABS: NavItem[] = [
-  { href: "/feeds", label: "Feeds", icon: "feeds" },
-  { href: "/chat", label: "Chat", icon: "chat" },
-  { href: "/jobs", label: "Jobs", icon: "jobs" },
-  { href: "/account", label: "Account", icon: "account" },
-];
+function ThreadsSendIcon({ active }: { active: boolean }) {
+  if (active) {
+    return (
+      <svg viewBox="0 0 28 24" className="h-[23px] w-[26px]" aria-hidden>
+        <path
+          d="M5.2 5.4c-.6-1.4.8-2.8 2.2-2.2l16.2 7c1.6.7 1.6 3 0 3.7l-16.2 7c-1.4.6-2.8-.8-2.2-2.2l2.6-6.2a1.3 1.3 0 0 1 0-1L5.2 5.4Z"
+          fill="#e3a92b"
+          transform="translate(1.4, 2.2)"
+        />
+        <path
+          d="M4.6 4.4c-.6-1.4.8-2.8 2.2-2.2l15.8 6.9c1.6.7 1.6 3 0 3.7L6.8 19.7c-1.4.6-2.8-.8-2.2-2.2l2.1-4.8h8.1a.9.9 0 1 0 0-1.8H6.7L4.6 4.4Z"
+          fill="#f5f5f7"
+        />
+      </svg>
+    );
+  }
+  return <Send className="h-[22px] w-[22px]" strokeWidth={1.9} aria-hidden />;
+}
 
 /** Hidden on the sign-in hand-over screen and admin area. */
 const bare = (path: string) => path.startsWith("/admin") || path.startsWith("/continue");
@@ -216,117 +228,81 @@ export function Header() {
         </header>
       )}
 
-      {viewer && !authRoute(path) && isThreadsChat && (
+      {viewer && !authRoute(path) && (
         <nav
           aria-label="Mobile navigation"
           className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden [[data-chat-thread=open]_&]:hidden"
         >
-          <ul className="mx-auto grid h-[58px] max-w-sm grid-cols-5 items-center rounded-full border border-white/[0.12] bg-[#131417]/92 px-1.5 shadow-[0_14px_40px_-8px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
-            <li className="flex h-full items-center justify-center">
-              <Link href="/feeds" aria-label="Feeds" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
-                <Home className="h-[22px] w-[22px]" aria-hidden />
+          <ul className="mx-auto grid h-[62px] max-w-[390px] grid-cols-5 items-center gap-0.5 rounded-full border border-white/[0.11] bg-[#141416]/95 p-1.5 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+            <li className="h-full">
+              <Link
+                href="/feeds"
+                aria-label="Feeds"
+                aria-current={active("/feeds") ? "page" : undefined}
+                className={`flex h-full w-full items-center justify-center rounded-full transition ${
+                  active("/feeds") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
+                }`}
+              >
+                <Home className="h-[23px] w-[23px]" strokeWidth={active("/feeds") ? 2.4 : 1.9} aria-hidden />
               </Link>
             </li>
-            <li className="flex h-full items-center justify-center">
+
+            <li className="h-full">
               <Link
                 href="/chat"
                 aria-label="Messages"
-                aria-current="page"
-                className="relative inline-flex h-11 w-14 items-center justify-center rounded-full bg-white/[0.12] text-ink transition"
+                aria-current={active("/chat") ? "page" : undefined}
+                className={`relative flex h-full w-full items-center justify-center rounded-full transition ${
+                  active("/chat") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
+                }`}
               >
-                <Send className="h-[21px] w-[21px]" aria-hidden />
+                <ThreadsSendIcon active={active("/chat")} />
                 {unread.total > 0 && (
                   <span
                     aria-label={`${unread.total} unread messages`}
-                    className="absolute right-2.5 top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight tabular-nums"
+                    className="absolute right-3 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight tabular-nums"
                   >
                     {unread.total > 9 ? "9+" : unread.total}
                   </span>
                 )}
               </Link>
             </li>
-            <li className="flex h-full items-center justify-center">
-              <Link href="/feeds?compose=1" aria-label="Create post" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-ink transition hover:bg-white/[0.08]">
-                <Plus className="h-[24px] w-[24px] stroke-[2.2]" aria-hidden />
-              </Link>
-            </li>
-            <li className="flex h-full items-center justify-center">
-              <Link href="/jobs" aria-label="Jobs" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
-                <Briefcase className="h-[21px] w-[21px]" aria-hidden />
-              </Link>
-            </li>
-            <li className="flex h-full items-center justify-center">
-              <Link href="/account" aria-label="Account" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
-                <User className="h-[22px] w-[22px]" aria-hidden />
-              </Link>
-            </li>
-          </ul>
-        </nav>
-      )}
 
-      {viewer && !authRoute(path) && !isThreadsChat && (
-        <nav
-          aria-label="Mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
-        >
-          <ul className="mx-auto grid h-[66px] max-w-md grid-cols-5 items-center rounded-2xl border border-white/10 bg-[#17191f]/95 px-1 shadow-[0_14px_40px_-8px_rgba(0,0,0,0.85)] backdrop-blur-xl">
-            {MOBILE_TABS.slice(0, 2).map((tab) => {
-              const on = active(tab.href);
-              const count = tab.href === "/chat" ? unread.total : 0;
-              return (
-                <li key={tab.href} className="flex h-full items-center justify-center">
-                  <Link
-                    href={tab.href}
-                    aria-current={on ? "page" : undefined}
-                    className={`flex h-full w-full flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[11px] font-bold tracking-wide transition ${on ? "text-white" : "text-slate hover:text-white"}`}
-                  >
-                    <span className={`relative inline-flex h-7 items-center justify-center rounded-full px-3.5 transition ${on ? "bg-white text-[#141519] shadow-sm" : ""}`}>
-                      <NavIcon icon={tab.icon} className="h-[18px] w-[18px]" />
-                      {count > 0 && (
-                        <span
-                          aria-label={`${count} unread messages`}
-                          className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight"
-                        >
-                          {count > 9 ? "9+" : count}
-                        </span>
-                      )}
-                    </span>
-                    <span>{tab.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-
-            <li className="flex h-full flex-col items-center justify-center">
+            <li className="h-full">
               <Link
                 href="/feeds?compose=1"
                 aria-label="Create a post"
-                className="flex flex-col items-center justify-center"
+                className="flex h-full w-full items-center justify-center rounded-full text-ink transition hover:bg-white/[0.06] active:scale-95"
               >
-                <span className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#141519] shadow-[0_10px_24px_-4px_rgba(0,0,0,0.75)] ring-4 ring-[#08090c] transition hover:bg-gold active:scale-95">
-                  <Plus className="h-5 w-5 stroke-[2.5]" aria-hidden />
-                </span>
-                <span className="mt-1 text-[11px] font-bold tracking-wide text-slate">Post</span>
+                <Plus className="h-[25px] w-[25px]" strokeWidth={2.2} aria-hidden />
               </Link>
             </li>
 
-            {MOBILE_TABS.slice(2).map((tab) => {
-              const on = active(tab.href);
-              return (
-                <li key={tab.href} className="flex h-full items-center justify-center">
-                  <Link
-                    href={tab.href}
-                    aria-current={on ? "page" : undefined}
-                    className={`flex h-full w-full flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[11px] font-bold tracking-wide transition ${on ? "text-white" : "text-slate hover:text-white"}`}
-                  >
-                    <span className={`inline-flex h-7 items-center justify-center rounded-full px-3.5 transition ${on ? "bg-white text-[#141519] shadow-sm" : ""}`}>
-                      <NavIcon icon={tab.icon} className="h-[18px] w-[18px]" />
-                    </span>
-                    <span>{tab.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
+            <li className="h-full">
+              <Link
+                href="/jobs"
+                aria-label="Jobs"
+                aria-current={active("/jobs") ? "page" : undefined}
+                className={`flex h-full w-full items-center justify-center rounded-full transition ${
+                  active("/jobs") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
+                }`}
+              >
+                <Briefcase className="h-[22px] w-[22px]" strokeWidth={active("/jobs") ? 2.4 : 1.9} aria-hidden />
+              </Link>
+            </li>
+
+            <li className="h-full">
+              <Link
+                href="/account"
+                aria-label="Account"
+                aria-current={active("/account") ? "page" : undefined}
+                className={`flex h-full w-full items-center justify-center rounded-full transition ${
+                  active("/account") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
+                }`}
+              >
+                <User className="h-[23px] w-[23px]" strokeWidth={active("/account") ? 2.4 : 1.9} aria-hidden />
+              </Link>
+            </li>
           </ul>
         </nav>
       )}
