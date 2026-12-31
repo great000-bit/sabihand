@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Briefcase, Compass, MessageSquare, Newspaper, Plus, User } from "lucide-react";
+import { Briefcase, Compass, Home, MessageSquare, Newspaper, Plus, Send, User } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useStore } from "@/lib/store";
 import { useUnread } from "@/lib/unread";
@@ -70,10 +70,21 @@ const MOBILE_TABS: NavItem[] = [
 /** Hidden on the sign-in hand-over screen and admin area. */
 const bare = (path: string) => path.startsWith("/admin") || path.startsWith("/continue");
 const authRoute = (path: string) => path.startsWith("/auth");
+const chatRoute = (path: string) => path === "/chat";
 
 /** Policy pages are for reading: no role menu or account menu, just the logo and a way back. */
 const LEGAL = ["/terms", "/privacy", "/disputes"];
 const legal = (path: string) => LEGAL.includes(path);
+
+/** Main viewport wrapper: full-bleed 100dvh workspace on signed-in /chat, standard container everywhere else. */
+export function MainFrame({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const { viewer } = useStore();
+  if (viewer && chatRoute(path)) {
+    return <main className="min-h-[100dvh] w-full overflow-x-clip bg-mist">{children}</main>;
+  }
+  return <main className="mx-auto min-h-[100svh] w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 md:pb-24 md:pt-8">{children}</main>;
+}
 
 function Avatar({ name, image }: { name: string; image?: string }) {
   const [broken, setBroken] = useState(false);
@@ -165,43 +176,95 @@ export function Header() {
     );
   }
 
+  const isThreadsChat = Boolean(viewer && chatRoute(path));
+
   return (
     <>
-      <header className="z-30 px-3 pt-3 md:sticky md:top-0 sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/10 bg-black/65 py-2 pl-4 pr-2 shadow-[0_10px_40px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:pl-5">
-          <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0">
-            <Logo width={132} />
-          </Link>
+      {!isThreadsChat && (
+        <header className="z-30 px-3 pt-3 md:sticky md:top-0 sm:px-6">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/10 bg-black/65 py-2 pl-4 pr-2 shadow-[0_10px_40px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:pl-5">
+            <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0">
+              <Logo width={132} />
+            </Link>
 
-          {items.length > 0 && (
-            <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-[#17191f]/90 p-1 md:flex" aria-label="Main">
-              {items.map((i) => {
-                const isChat = i.href === "/chat";
-                const count = isChat && viewer ? unread.total : 0;
-                const on = active(i.href);
-                return (
-                  <Link
-                    key={i.href}
-                    href={i.href}
-                    aria-current={on ? "page" : undefined}
-                    className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "bg-white text-[#141519] shadow-sm" : "text-slate hover:text-white"}`}
-                  >
-                    <NavIcon icon={i.icon} className="h-4 w-4" />
-                    <span>{i.label}</span>
-                    {count > 0 && <UnreadPill n={count} />}
-                  </Link>
-                );
-              })}
-            </nav>
-          )}
+            {items.length > 0 && (
+              <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-[#17191f]/90 p-1 md:flex" aria-label="Main">
+                {items.map((i) => {
+                  const isChat = i.href === "/chat";
+                  const count = isChat && viewer ? unread.total : 0;
+                  const on = active(i.href);
+                  return (
+                    <Link
+                      key={i.href}
+                      href={i.href}
+                      aria-current={on ? "page" : undefined}
+                      className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "bg-white text-[#141519] shadow-sm" : "text-slate hover:text-white"}`}
+                    >
+                      <NavIcon icon={i.icon} className="h-4 w-4" />
+                      <span>{i.label}</span>
+                      {count > 0 && <UnreadPill n={count} />}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
 
-          <div className="flex shrink-0 items-center gap-1">
-            <AccountMenu />
+            <div className="flex shrink-0 items-center gap-1">
+              <AccountMenu />
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      {viewer && !authRoute(path) && (
+      {viewer && !authRoute(path) && isThreadsChat && (
+        <nav
+          aria-label="Mobile navigation"
+          className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden [[data-chat-thread=open]_&]:hidden"
+        >
+          <ul className="mx-auto grid h-[58px] max-w-sm grid-cols-5 items-center rounded-full border border-white/[0.12] bg-[#131417]/92 px-1.5 shadow-[0_14px_40px_-8px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+            <li className="flex h-full items-center justify-center">
+              <Link href="/feeds" aria-label="Feeds" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
+                <Home className="h-[22px] w-[22px]" aria-hidden />
+              </Link>
+            </li>
+            <li className="flex h-full items-center justify-center">
+              <Link
+                href="/chat"
+                aria-label="Messages"
+                aria-current="page"
+                className="relative inline-flex h-11 w-14 items-center justify-center rounded-full bg-white/[0.12] text-ink transition"
+              >
+                <Send className="h-[21px] w-[21px]" aria-hidden />
+                {unread.total > 0 && (
+                  <span
+                    aria-label={`${unread.total} unread messages`}
+                    className="absolute right-2.5 top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight tabular-nums"
+                  >
+                    {unread.total > 9 ? "9+" : unread.total}
+                  </span>
+                )}
+              </Link>
+            </li>
+            <li className="flex h-full items-center justify-center">
+              <Link href="/feeds?compose=1" aria-label="Create post" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-ink transition hover:bg-white/[0.08]">
+                <Plus className="h-[24px] w-[24px] stroke-[2.2]" aria-hidden />
+              </Link>
+            </li>
+            <li className="flex h-full items-center justify-center">
+              <Link href="/jobs" aria-label="Jobs" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
+                <Briefcase className="h-[21px] w-[21px]" aria-hidden />
+              </Link>
+            </li>
+            <li className="flex h-full items-center justify-center">
+              <Link href="/account" aria-label="Account" className="inline-flex h-11 w-14 items-center justify-center rounded-full text-slate transition hover:text-ink">
+                <User className="h-[22px] w-[22px]" aria-hidden />
+              </Link>
+            </li>
+          </ul>
+        </nav>
+      )}
+
+      {viewer && !authRoute(path) && !isThreadsChat && (
         <nav
           aria-label="Mobile navigation"
           className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
@@ -274,7 +337,7 @@ export function Header() {
 export function Footer() {
   const path = usePathname();
   const { viewer, me } = useStore();
-  if (bare(path) || authRoute(path)) return null;
+  if (bare(path) || authRoute(path) || (viewer && chatRoute(path))) return null;
   const customer = !me;
   const artisan = !viewer || Boolean(me);
   return (

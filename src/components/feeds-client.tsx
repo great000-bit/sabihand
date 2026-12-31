@@ -8,16 +8,22 @@ import {
   BadgeCheck,
   Briefcase,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Compass,
-  Heart,
+  Globe,
   ImagePlus,
   MessageCircle,
   MessageSquare,
+  Newspaper,
+  Plus,
   Search,
   Send,
   Share2,
   ShieldCheck,
+  ThumbsUp,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import { areaLabel, STATES, areasInState, tradeById, TRADES } from "@/lib/catalog";
@@ -25,13 +31,14 @@ import { containsContactInfo } from "@/lib/contact-guard";
 import { imageSrc } from "@/lib/image-src";
 import { uploadPhoto } from "@/lib/resize-image";
 import { useStore } from "@/lib/store";
+import { useUnread } from "@/lib/unread";
 import type { FeedPost, Trade } from "@/lib/types";
 import { addFeedComment, createFeedPost, deleteFeedPost, toggleFeedLike } from "@/server/v2-actions";
 import { Avatar } from "./artisan-card";
-import { Button, Card, ErrorNote, LinkButton } from "./ui";
+import { Button, ErrorNote, LinkButton } from "./ui";
 
 const PAGE_SIZE = 20;
-const COLLAPSE_AT = 185;
+const COLLAPSE_AT = 190;
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -57,7 +64,8 @@ function truncateAtWord(text: string, limit: number): { preview: string; truncat
 }
 
 export function FeedsClient({ initialPosts, initialCompose = false }: { initialPosts: FeedPost[]; initialCompose?: boolean }) {
-  const { viewer, me, config } = useStore();
+  const { viewer, me, config, state } = useStore();
+  const unread = useUnread();
   const router = useRouter();
 
   const [posts, setPosts] = useState<FeedPost[]>(initialPosts);
@@ -79,6 +87,9 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
   const fileRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
+  // Story lightbox viewer
+  const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
+
   useEffect(() => {
     if (!initialCompose) return;
     const id = setTimeout(() => {
@@ -96,6 +107,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
   const [commentBusy, setCommentBusy] = useState<Record<string, boolean>>({});
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   // Sync fresh server posts after router.refresh()
   const [prevInitial, setPrevInitial] = useState(initialPosts);
@@ -121,21 +133,61 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
     });
   }, [posts, roleFilter, tradeFilter, query]);
 
+  // Featured visual stories drawn strictly from real photo posts, deduplicated by author
+  const storyPosts = useMemo(() => {
+    const seen = new Set<string>();
+    const list: FeedPost[] = [];
+    for (const p of posts) {
+      if (!p.imageId || brokenImages[p.id]) continue;
+      const key = p.artisanId ?? p.authorId ?? p.authorName;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(p);
+      if (list.length >= 10) break;
+    }
+    return list;
+  }, [posts, brokenImages]);
+
+  // Verified artisans shown in the Facebook-style right-hand Contacts rail
+  const verifiedPros = useMemo(() => {
+    return state.artisans
+      .filter((a) => a.verification.status === "verified" && a.id !== me?.id)
+      .slice(0, 7);
+  }, [state.artisans, me?.id]);
+
   const topTrades = useMemo(() => {
     const counts = new Map<Trade, number>();
     for (const p of posts) {
       if (p.trade) counts.set(p.trade, (counts.get(p.trade) ?? 0) + 1);
     }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [posts]);
+
+  useEffect(() => {
+    if (activeStoryIndex === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActiveStoryIndex(null);
+      if (e.key === "ArrowRight") setActiveStoryIndex((idx) => (idx === null ? null : Math.min(storyPosts.length - 1, idx + 1)));
+      if (e.key === "ArrowLeft") setActiveStoryIndex((idx) => (idx === null ? null : Math.max(0, idx - 1)));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeStoryIndex, storyPosts.length]);
 
   const visiblePosts = filtered.slice(0, visibleCount);
   const remaining = Math.max(0, filtered.length - visiblePosts.length);
+  const activeStory = activeStoryIndex !== null ? storyPosts[activeStoryIndex] ?? null : null;
+  const firstName = (me ? me.name : viewer?.name ?? "there").split(/\s+/)[0] || "there";
 
   function resetPagination() {
     setVisibleCount(PAGE_SIZE);
+  }
+
+  function clearAllFilters() {
+    setTradeFilter("");
+    setRoleFilter("all");
+    setQuery("");
+    resetPagination();
   }
 
   async function handlePickPhoto(file: File) {
@@ -258,57 +310,113 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
     }
   }
 
+  function focusCommentBox(postId: string) {
+    setOpenComments((prev) => ({ ...prev, [postId]: true }));
+    setTimeout(() => commentInputRefs.current[postId]?.focus(), 40);
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)_272px] lg:items-start">
-      {/* Left Rail: Identity & Filters */}
+      {/* Left Rail: Facebook-style Shortcuts & Trade Categories */}
       <aside className="hidden space-y-4 lg:sticky lg:top-24 lg:block">
-        <Card className="p-5">
+        <nav aria-label="Feed shortcuts" className="space-y-1">
           {viewer ? (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <Avatar
-                  name={me ? me.name : viewer.name}
-                  size={48}
-                  trade={me?.trade}
-                  photoId={me?.photoId}
-                  verified={me?.verification.status === "verified"}
-                />
-                <div className="min-w-0">
-                  <p className="truncate font-extrabold text-ink">{me ? me.businessName : viewer.name}</p>
-                  <p className="truncate text-xs text-muted">
-                    {me ? `${tradeById(me.trade).label} · Artisan` : "Customer account"}
-                  </p>
-                </div>
+            <Link
+              href={me ? `/artisans/${me.id}` : "/account"}
+              className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.06]"
+            >
+              <Avatar
+                name={me ? me.name : viewer.name}
+                size={36}
+                trade={me?.trade}
+                photoId={me?.photoId}
+                verified={me?.verification.status === "verified"}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-ink">{me ? me.businessName : viewer.name}</p>
+                <p className="truncate text-xs text-muted">{me ? tradeById(me.trade).label : "Customer"}</p>
               </div>
-              <div className="grid gap-1.5 border-t border-line pt-3 text-sm font-semibold">
-                <Link href="/account" className="flex items-center justify-between rounded-xl px-2.5 py-2 text-slate transition hover:bg-white/5 hover:text-ink">
-                  <span>Account &amp; overview</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-                <Link href="/jobs" className="flex items-center justify-between rounded-xl px-2.5 py-2 text-slate transition hover:bg-white/5 hover:text-ink">
-                  <span>{me ? "Browse open jobs" : "Post an open job"}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-                {me && (
-                  <Link href={`/artisans/${me.id}`} className="flex items-center justify-between rounded-xl px-2.5 py-2 text-slate transition hover:bg-white/5 hover:text-ink">
-                    <span>Public profile</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden />
-                  </Link>
-                )}
-              </div>
-            </div>
+            </Link>
           ) : (
-            <div className="space-y-3">
-              <p className="font-display text-lg font-extrabold">Sabihand Network</p>
-              <p className="text-sm text-slate">Follow verified craft updates across Nigeria, compare work quality, and book safely with held payments.</p>
-              <LinkButton href="/auth/sign-up" variant="gold" className="w-full">Get started</LinkButton>
+            <div className="mb-2 rounded-2xl border border-line bg-solid p-4">
+              <p className="font-display text-base font-extrabold text-ink">Sabihand Community</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate">
+                See real craft updates across Nigeria and book verified pros with held payments.
+              </p>
+              <LinkButton href="/auth/sign-up" variant="gold" className="mt-3 !min-h-9 w-full !text-xs uppercase tracking-wide">
+                Get started
+              </LinkButton>
             </div>
           )}
-        </Card>
 
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-muted">Filter by trade</p>
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition ${
+              roleFilter === "all" && !tradeFilter && !query
+                ? "bg-white/[0.08] text-ink"
+                : "text-slate hover:bg-white/[0.06] hover:text-ink"
+            }`}
+          >
+            <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-trust/20 text-link">
+              <Newspaper className="h-4 w-4" aria-hidden />
+            </span>
+            <span className="truncate">Community Feed</span>
+          </button>
+
+          <Link
+            href="/artisans"
+            className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm font-semibold text-slate transition hover:bg-white/[0.06] hover:text-ink"
+          >
+            <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-verified/15 text-verified">
+              <Compass className="h-4 w-4" aria-hidden />
+            </span>
+            <span className="truncate">Verified Artisans</span>
+          </Link>
+
+          <Link
+            href="/jobs"
+            className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm font-semibold text-slate transition hover:bg-white/[0.06] hover:text-ink"
+          >
+            <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-gold/15 text-gold">
+              <Briefcase className="h-4 w-4" aria-hidden />
+            </span>
+            <span className="truncate">{me ? "Open Jobs" : "Post an Open Job"}</span>
+          </Link>
+
+          {viewer && (
+            <Link
+              href="/chat"
+              className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold text-slate transition hover:bg-white/[0.06] hover:text-ink"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-trust/20 text-link">
+                  <MessageSquare className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="truncate">Messenger</span>
+              </span>
+              {unread.total > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-trust px-1.5 text-[11px] font-bold text-white tabular-nums">
+                  {unread.total > 9 ? "9+" : unread.total}
+                </span>
+              )}
+            </Link>
+          )}
+
+          <Link
+            href={viewer ? "/account" : "/artisan/join"}
+            className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm font-semibold text-slate transition hover:bg-white/[0.06] hover:text-ink"
+          >
+            <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-white/10 text-ink">
+              <User className="h-4 w-4" aria-hidden />
+            </span>
+            <span className="truncate">{viewer ? "Account & Wallet" : "Join as Artisan"}</span>
+          </Link>
+        </nav>
+
+        <div className="border-t border-line/70 pt-4">
+          <div className="flex items-center justify-between px-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted">Browse trades</p>
             {tradeFilter && (
               <button
                 type="button"
@@ -316,7 +424,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                   setTradeFilter("");
                   resetPagination();
                 }}
-                className="text-xs font-bold text-gold hover:underline"
+                className="text-xs font-bold text-link hover:underline"
               >
                 Reset
               </button>
@@ -329,91 +437,56 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
               setTradeFilter(e.target.value as Trade | "");
               resetPagination();
             }}
-            className="mt-3 w-full rounded-2xl border border-line bg-solid px-3 py-2.5 text-sm font-semibold text-ink focus:border-trust"
+            className="mt-2.5 w-full rounded-xl border border-line bg-solid px-3 py-2 text-sm font-semibold text-ink focus:border-trust"
           >
             <option value="">All trades ({posts.length})</option>
             {TRADES.map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
             ))}
           </select>
-        </Card>
+        </div>
       </aside>
 
-      {/* Center Column: LinkedIn-Style Search, Composer & Feed */}
+      {/* Center Column: Facebook Stories + Composer + Stream */}
       <div className="min-w-0 space-y-4">
-        {/* Top LinkedIn-style Search + Quick Chat Strip */}
-        <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3 py-2.5 backdrop-blur-xl">
-          <Avatar
-            name={me ? me.name : viewer ? viewer.name : "Sabihand"}
-            size={36}
-            trade={me?.trade}
-            photoId={me?.photoId}
-            verified={me?.verification.status === "verified"}
-          />
-          <label className="relative flex flex-1 items-center">
-            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted" aria-hidden />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                resetPagination();
-              }}
-              placeholder="Search posts, artisans, areas, or trades..."
-              aria-label="Search Sabihand feeds"
-              className="h-10 w-full rounded-full border border-line bg-solid/90 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus:border-trust focus:outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  resetPagination();
-                }}
-                aria-label="Clear search"
-                className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </label>
-          <Link
-            href={viewer ? "/chat" : "/artisans"}
-            aria-label={viewer ? "Open chat messages" : "Find artisans"}
-            className="inline-flex h-10 w-10 flex-none items-center justify-center rounded-full border border-line bg-white/5 text-slate transition hover:border-white/30 hover:text-ink"
-          >
-            {viewer ? <MessageSquare className="h-4 w-4" aria-hidden /> : <Compass className="h-4 w-4" aria-hidden />}
-          </Link>
-        </div>
-
-        {/* Start a Post / Composer */}
+        {/* Facebook-style What's on your mind? Composer */}
         {viewer ? (
-          <Card className="p-4 sm:p-5">
+          <section aria-label="Create a post" className="rounded-2xl border border-line bg-solid p-3.5 sm:p-4">
             {!composerOpen ? (
               <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <Avatar name={me ? me.name : viewer.name} size={42} trade={me?.trade} photoId={me?.photoId} verified={me?.verification.status === "verified"} />
+                <div className="flex items-center gap-2.5">
+                  <Avatar
+                    name={me ? me.name : viewer.name}
+                    size={40}
+                    trade={me?.trade}
+                    photoId={me?.photoId}
+                    verified={me?.verification.status === "verified"}
+                  />
                   <button
                     type="button"
                     onClick={() => {
                       setComposerOpen(true);
                       setTimeout(() => composerRef.current?.focus(), 40);
                     }}
-                    className="flex min-h-11 flex-1 items-center rounded-full border border-line bg-solid/75 px-4 text-left text-sm font-medium text-muted transition hover:border-white/30 hover:text-ink"
+                    className="flex min-h-10 flex-1 items-center rounded-full bg-white/[0.07] px-4 text-left text-sm text-slate transition hover:bg-white/[0.11] hover:text-ink"
                   >
-                    {me ? "Share a finished job, before-and-after, or trade tip..." : "Start a post — ask for advice or recommend an artisan..."}
+                    {me
+                      ? `What are you working on, ${firstName}?`
+                      : `What's on your mind, ${firstName}?`}
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2 border-t border-line pt-2.5">
+                <div className="grid grid-cols-3 gap-1 border-t border-line/70 pt-2">
                   <button
                     type="button"
                     onClick={() => {
                       setComposerOpen(true);
                       setTimeout(() => fileRef.current?.click(), 50);
                     }}
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink sm:text-[13px]"
                   >
-                    <ImagePlus className="h-4 w-4 text-gold" aria-hidden />
+                    <ImagePlus className="h-4 w-4 text-verified" aria-hidden />
                     <span>Photo</span>
                   </button>
                   <button
@@ -422,38 +495,49 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                       setComposerOpen(true);
                       setTimeout(() => composerRef.current?.focus(), 50);
                     }}
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink sm:text-[13px]"
                   >
-                    <Briefcase className="h-4 w-4 text-trust" aria-hidden />
+                    <Briefcase className="h-4 w-4 text-link" aria-hidden />
                     <span>Work update</span>
                   </button>
                   <Link
                     href="/jobs"
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink sm:text-[13px]"
                   >
-                    <Compass className="h-4 w-4 text-verified" aria-hidden />
+                    <Compass className="h-4 w-4 text-gold" aria-hidden />
                     <span>{me ? "Find jobs" : "Post job"}</span>
                   </Link>
                 </div>
               </div>
             ) : (
               <form onSubmit={handlePublish} className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <Avatar name={me ? me.name : viewer.name} size={40} trade={me?.trade} photoId={me?.photoId} verified={me?.verification.status === "verified"} />
-                    <div>
-                      <p className="text-sm font-extrabold text-ink">{me ? me.businessName : viewer.name}</p>
-                      <p className="text-xs text-muted">{me ? `${tradeById(me.trade).label} · Public post` : "Posting to Sabihand Feeds"}</p>
-                    </div>
-                  </div>
+                <div className="flex items-center justify-between border-b border-line/70 pb-3">
+                  <h2 className="text-base font-extrabold text-ink">Create post</h2>
                   <button
                     type="button"
                     onClick={() => setComposerOpen(false)}
-                    aria-label="Collapse post composer"
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
+                    aria-label="Close post composer"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.07] text-slate transition hover:bg-white/[0.14] hover:text-ink"
                   >
                     <X className="h-4 w-4" />
                   </button>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <Avatar
+                    name={me ? me.name : viewer.name}
+                    size={40}
+                    trade={me?.trade}
+                    photoId={me?.photoId}
+                    verified={me?.verification.status === "verified"}
+                  />
+                  <div>
+                    <p className="text-sm font-bold text-ink">{me ? me.businessName : viewer.name}</p>
+                    <p className="flex items-center gap-1 text-xs text-muted">
+                      <Globe className="h-3 w-3" aria-hidden />
+                      <span>Public · {me ? tradeById(me.trade).label : "Sabihand community"}</span>
+                    </p>
+                  </div>
                 </div>
 
                 <textarea
@@ -462,13 +546,17 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                   onChange={(e) => setBody(e.target.value)}
                   rows={4}
                   maxLength={1500}
-                  placeholder={me ? "Share a finished job, before-and-after, or trade tip..." : "Ask for advice, share a project update, or recommend great craftsmanship..."}
+                  placeholder={
+                    me
+                      ? "Share a finished job, before-and-after photo, or craft tip..."
+                      : `What's on your mind, ${firstName}? Ask for advice or shout out a great artisan...`
+                  }
                   aria-label="Create a post"
-                  className="w-full resize-none rounded-2xl border border-line bg-solid/80 px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-trust focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-line/80 bg-black/30 px-3.5 py-3 text-[15px] text-ink placeholder:text-muted focus:border-trust focus:outline-none"
                 />
 
                 {imageId && (
-                  <div className="relative overflow-hidden rounded-2xl border border-line">
+                  <div className="relative overflow-hidden rounded-xl border border-line">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={imageSrc(imageId)} alt="Attached post preview" className="max-h-72 w-full object-cover" />
                     <button
@@ -482,7 +570,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     ref={fileRef}
                     type="file"
@@ -498,21 +586,23 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     type="button"
                     disabled={uploading || posting}
                     onClick={() => fileRef.current?.click()}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-white/5 px-3.5 text-xs font-bold text-ink transition hover:border-white/30"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-white/[0.05] px-3 text-xs font-bold text-ink transition hover:bg-white/10"
                   >
-                    <ImagePlus className="h-4 w-4 text-gold" aria-hidden />
-                    {uploading ? "Uploading..." : imageId ? "Change photo" : "Photo"}
+                    <ImagePlus className="h-4 w-4 text-verified" aria-hidden />
+                    {uploading ? "Uploading..." : imageId ? "Change photo" : "Add photo"}
                   </button>
 
                   <select
                     aria-label="Tag a trade"
                     value={trade}
                     onChange={(e) => setTrade(e.target.value as Trade | "")}
-                    className="min-h-9 rounded-full border border-line bg-solid px-3 text-xs font-bold text-slate"
+                    className="min-h-9 rounded-xl border border-line bg-solid px-3 text-xs font-semibold text-slate"
                   >
                     <option value="">Trade tag (optional)</option>
                     {TRADES.map((t) => (
-                      <option key={t.id} value={t.id}>{t.label}</option>
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
                     ))}
                   </select>
 
@@ -523,11 +613,13 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                       setStateId(e.target.value);
                       setAreaId("");
                     }}
-                    className="min-h-9 rounded-full border border-line bg-solid px-3 text-xs font-bold text-slate"
+                    className="min-h-9 rounded-xl border border-line bg-solid px-3 text-xs font-semibold text-slate"
                   >
                     <option value="">State (optional)</option>
                     {STATES.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
                     ))}
                   </select>
 
@@ -536,110 +628,208 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                       aria-label="Area"
                       value={areaId}
                       onChange={(e) => setAreaId(e.target.value)}
-                      className="min-h-9 rounded-full border border-line bg-solid px-3 text-xs font-bold text-slate"
+                      className="min-h-9 rounded-xl border border-line bg-solid px-3 text-xs font-semibold text-slate"
                     >
                       <option value="">Select LGA</option>
                       {areas.map((a) => (
-                        <option key={a.id} value={a.id}>{a.name}</option>
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
                       ))}
                     </select>
                   )}
-
-                  <Button type="submit" variant="gold" disabled={posting || uploading || !body.trim()} className="ml-auto !min-h-9 !px-5 !text-xs uppercase tracking-wide">
-                    {posting ? "Posting..." : "Post"}
-                  </Button>
                 </div>
+
                 <ErrorNote message={composeError} />
+
+                <button
+                  type="submit"
+                  disabled={posting || uploading || !body.trim()}
+                  className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-trust px-5 text-sm font-bold text-white transition hover:bg-[#1c43b8] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {posting ? "Posting..." : "Post"}
+                </button>
               </form>
             )}
-          </Card>
+          </section>
         ) : (
-          <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-            <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-solid px-4 py-3.5 sm:px-5">
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-ink sm:text-base">Join the conversation on Sabihand</p>
-              <p className="text-xs text-slate sm:text-sm">Share finished work, follow local tradespeople, and request verified quotes.</p>
+              <p className="text-xs text-slate sm:text-sm">Share finished work, follow local pros, and request protected quotes.</p>
             </div>
-            <LinkButton href="/auth/sign-in?next=%2Ffeeds" variant="gold" className="!min-h-10 !px-5 !text-xs uppercase tracking-wide">
+            <LinkButton href="/auth/sign-in?next=%2Ffeeds" variant="gold" className="!min-h-10 flex-none !px-5 !text-xs uppercase tracking-wide">
               Sign in
             </LinkButton>
-          </Card>
+          </div>
         )}
 
-        {/* Role filter tabs + mobile trade dropdown */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" className="flex flex-1 gap-1 rounded-full border border-line bg-white/5 p-1">
-            {(
-              [
-                ["all", "All"],
-                ["artisan", "Artisans"],
-                ["customer", "Customers"],
-              ] as const
-            ).map(([id, label]) => (
+        {/* Facebook Stories / Craft Highlights Strip */}
+        {(storyPosts.length > 0 || viewer) && (
+          <section aria-label="Featured craft stories" className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+            {viewer && (
               <button
-                key={id}
-                role="tab"
-                aria-selected={roleFilter === id}
+                type="button"
                 onClick={() => {
-                  setRoleFilter(id);
-                  resetPagination();
+                  setComposerOpen(true);
+                  setTimeout(() => fileRef.current?.click(), 50);
                 }}
-                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-extrabold uppercase tracking-wide transition ${roleFilter === id ? "bg-white text-midnight" : "text-slate hover:text-ink"}`}
+                className="group relative flex h-[184px] w-[108px] flex-none flex-col overflow-hidden rounded-2xl border border-line bg-solid text-left transition hover:border-white/30 sm:h-[198px] sm:w-[116px]"
               >
-                {label}
+                <div className="relative flex flex-1 items-center justify-center bg-gradient-to-br from-midnight via-midnight-2 to-trust/60">
+                  <Avatar
+                    name={me ? me.name : viewer.name}
+                    size={52}
+                    trade={me?.trade}
+                    photoId={me?.photoId}
+                  />
+                </div>
+                <div className="relative bg-solid px-2 pb-2.5 pt-5 text-center">
+                  <span className="absolute -top-4 left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-trust text-white ring-4 ring-solid transition group-hover:scale-105">
+                    <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden />
+                  </span>
+                  <span className="block text-xs font-bold leading-tight text-ink">Share work</span>
+                </div>
+              </button>
+            )}
+
+            {storyPosts.map((story, idx) => (
+              <button
+                key={`story-${story.id}`}
+                type="button"
+                onClick={() => setActiveStoryIndex(idx)}
+                className="group relative h-[184px] w-[108px] flex-none overflow-hidden rounded-2xl border border-line bg-black text-left transition hover:border-white/35 sm:h-[198px] sm:w-[116px]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imageSrc(story.imageId!)}
+                  alt={`Work by ${story.authorName}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setBrokenImages((prev) => ({ ...prev, [story.id]: true }))}
+                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                />
+                <span aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/45" />
+                <span className="absolute left-2.5 top-2.5 inline-flex rounded-full ring-2 ring-trust">
+                  <Avatar
+                    name={story.authorName}
+                    size={32}
+                    trade={story.trade}
+                    photoId={story.artisanPhotoId}
+                  />
+                </span>
+                <div className="absolute inset-x-2.5 bottom-2.5">
+                  <p className="line-clamp-2 text-xs font-bold leading-snug text-white">
+                    {story.artisanBusinessName ?? story.authorName}
+                  </p>
+                  {story.trade && (
+                    <p className="mt-0.5 truncate text-[10px] font-medium text-white/75">
+                      {tradeById(story.trade).label}
+                    </p>
+                  )}
+                </div>
               </button>
             ))}
+          </section>
+        )}
+
+        {/* Search & Stream Filter Bar */}
+        <div className="rounded-2xl border border-line bg-solid p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex min-w-[200px] flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  resetPagination();
+                }}
+                placeholder="Search feed"
+                aria-label="Search Sabihand feeds"
+                className="h-10 w-full rounded-full bg-white/[0.06] pl-9 pr-9 text-sm text-ink placeholder:text-muted focus:bg-white/[0.09] focus:outline-none focus:ring-1 focus:ring-trust"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    resetPagination();
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </label>
+
+            <div role="tablist" className="flex flex-1 gap-1 rounded-full bg-white/[0.05] p-1 sm:flex-none">
+              {(
+                [
+                  ["all", "All"],
+                  ["artisan", "Artisans"],
+                  ["customer", "Customers"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={roleFilter === id}
+                  onClick={() => {
+                    setRoleFilter(id);
+                    resetPagination();
+                  }}
+                  className={`flex-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:flex-none ${
+                    roleFilter === id ? "bg-trust text-white" : "text-slate hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <select
-            aria-label="Filter by trade"
-            value={tradeFilter}
-            onChange={(e) => {
-              setTradeFilter(e.target.value as Trade | "");
-              resetPagination();
-            }}
-            className="min-h-10 w-full rounded-full border border-line bg-surface px-4 text-xs font-bold text-ink lg:hidden"
-          >
-            <option value="">All trades</option>
-            {TRADES.map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
-            ))}
-          </select>
-        </div>
-
-        {/* Subtle status strip showing active stream count */}
-        <div className="flex items-center justify-between px-1 text-xs font-semibold text-muted">
-          <span>
-            {filtered.length === posts.length
-              ? `${posts.length} community updates`
-              : `${filtered.length} matching updates`}
-          </span>
-          {(tradeFilter || roleFilter !== "all" || query) && (
-            <button
-              type="button"
-              onClick={() => {
-                setTradeFilter("");
-                setRoleFilter("all");
-                setQuery("");
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <select
+              aria-label="Filter by trade"
+              value={tradeFilter}
+              onChange={(e) => {
+                setTradeFilter(e.target.value as Trade | "");
                 resetPagination();
               }}
-              className="text-gold hover:underline"
+              className="min-h-9 flex-1 rounded-xl border border-line bg-black/30 px-3 text-xs font-semibold text-ink lg:hidden"
             >
-              Clear filters
-            </button>
-          )}
+              <option value="">All trades</option>
+              {TRADES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+
+            <span className="tabular-nums">
+              {filtered.length === posts.length ? `${posts.length} posts` : `${filtered.length} matching posts`}
+            </span>
+
+            {(tradeFilter || roleFilter !== "all" || query) && (
+              <button type="button" onClick={clearAllFilters} className="font-bold text-link hover:underline">
+                Clear filters
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Feed Stream */}
         {!config.dataAvailable && posts.length === 0 ? (
-          <Card className="p-8 text-center">
-            <p className="font-bold">No posts to show right now</p>
+          <div className="rounded-2xl border border-line bg-solid p-8 text-center">
+            <p className="font-bold text-ink">No posts to show right now</p>
             <p className="mt-1 text-sm text-slate">We could not load recent posts at the moment. Please refresh shortly.</p>
-          </Card>
+          </div>
         ) : filtered.length === 0 ? (
-          <Card className="p-8 text-center">
-            <p className="text-lg font-extrabold">No posts match this filter yet</p>
+          <div className="rounded-2xl border border-line bg-solid p-8 text-center">
+            <p className="text-lg font-extrabold text-ink">No posts match this filter yet</p>
             <p className="mt-1 text-sm text-slate">Try another search term or switch back to all trades.</p>
-          </Card>
+          </div>
         ) : (
           <div className="space-y-4">
             {visiblePosts.map((p) => {
@@ -649,20 +839,19 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
               const isMine = Boolean(viewer && (viewer.id === p.authorId || viewer.isAdmin));
               const hasPhoto = Boolean(p.imageId && !brokenImages[p.id]);
               const metaParts = [
-                p.authorRole === "artisan" ? "Artisan" : "Customer",
-                p.trade ? tradeById(p.trade).label : null,
+                p.trade ? tradeById(p.trade).label : p.authorRole === "artisan" ? "Artisan" : "Customer",
                 p.areaId ? areaLabel(p.areaId) : null,
                 timeAgo(p.createdAt),
               ].filter(Boolean);
 
               return (
-                <article key={p.id} className="overflow-hidden rounded-2xl border border-line bg-surface backdrop-blur-xl">
-                  {/* Author Header */}
-                  <div className="flex items-start justify-between gap-3 px-4 pt-4 sm:px-5">
-                    <div className="flex min-w-0 items-center gap-3">
+                <article key={p.id} className="overflow-hidden rounded-2xl border border-line bg-solid">
+                  {/* Facebook Post Header */}
+                  <div className="flex items-start justify-between gap-3 px-4 pt-3.5 sm:px-4">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <Avatar
                         name={p.authorName}
-                        size={44}
+                        size={40}
                         trade={p.trade}
                         photoId={p.artisanPhotoId}
                         verified={p.artisanVerified}
@@ -670,15 +859,21 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           {p.artisanId ? (
-                            <Link href={`/artisans/${p.artisanId}`} className="truncate text-[15px] font-extrabold text-ink hover:text-gold">
+                            <Link href={`/artisans/${p.artisanId}`} className="truncate text-[15px] font-bold text-ink hover:underline">
                               {p.authorName}
                             </Link>
                           ) : (
-                            <span className="truncate text-[15px] font-extrabold text-ink">{p.authorName}</span>
+                            <span className="truncate text-[15px] font-bold text-ink">{p.authorName}</span>
                           )}
-                          {p.artisanVerified && <BadgeCheck className="h-4 w-4 flex-none text-verified" aria-label="Verified artisan" />}
+                          {p.artisanVerified && (
+                            <BadgeCheck className="h-4 w-4 flex-none text-link" aria-label="Verified artisan" />
+                          )}
                         </div>
-                        <p className="truncate text-xs font-medium text-muted">{metaParts.join(" · ")}</p>
+                        <p className="flex items-center gap-1 truncate text-xs text-muted">
+                          <span className="truncate">{metaParts.join(" · ")}</span>
+                          <span aria-hidden>·</span>
+                          <Globe className="h-3 w-3 flex-none" aria-hidden />
+                        </p>
                       </div>
                     </div>
 
@@ -687,15 +882,15 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                         type="button"
                         onClick={() => void handleDelete(p.id)}
                         aria-label="Delete post"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted transition hover:bg-alert-soft hover:text-alert"
+                        className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-full text-muted transition hover:bg-alert-soft hover:text-alert"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
                     )}
                   </div>
 
-                  {/* Post Text with LinkedIn-style ...more truncation */}
-                  <div className="px-4 py-3 text-[15px] leading-relaxed text-ink sm:px-5">
+                  {/* Facebook Post Copy */}
+                  <div className="px-4 py-2.5 text-[15px] leading-relaxed text-ink">
                     <p className="whitespace-pre-wrap break-words">
                       {isExpanded || !truncated ? p.body : preview}
                       {!isExpanded && truncated && (
@@ -704,9 +899,9 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                           <button
                             type="button"
                             onClick={() => setExpandedText((prev) => ({ ...prev, [p.id]: true }))}
-                            className="font-bold text-muted hover:text-ink"
+                            className="font-bold text-slate hover:text-ink hover:underline"
                           >
-                            more
+                            See more
                           </button>
                         </>
                       )}
@@ -715,16 +910,16 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                       <button
                         type="button"
                         onClick={() => setExpandedText((prev) => ({ ...prev, [p.id]: false }))}
-                        className="mt-1 text-xs font-bold text-muted hover:text-ink"
+                        className="mt-1 text-xs font-bold text-slate hover:text-ink hover:underline"
                       >
-                        Show less
+                        See less
                       </button>
                     )}
                   </div>
 
-                  {/* Full-bleed Photo + Optional LinkedIn-style Artisan Profile Strip */}
+                  {/* Full-bleed Photo + Clean Facebook Link Bar */}
                   {hasPhoto && p.imageId && (
-                    <div className="border-y border-line/70 bg-black/40">
+                    <div className="border-y border-line/70 bg-black/50">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={imageSrc(p.imageId)}
@@ -732,24 +927,24 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                         referrerPolicy="no-referrer"
                         loading="lazy"
                         onError={() => setBrokenImages((prev) => ({ ...prev, [p.id]: true }))}
-                        className="aspect-[4/3] max-h-[420px] w-full object-cover"
+                        className="aspect-[4/3] max-h-[460px] w-full object-cover"
                       />
                       {p.artisanId && (
                         <Link
                           href={`/artisans/${p.artisanId}`}
-                          className="flex items-center justify-between gap-3 bg-white/[0.03] px-4 py-2.5 transition hover:bg-white/[0.06] sm:px-5"
+                          className="flex items-center justify-between gap-3 bg-white/[0.03] px-4 py-2.5 transition hover:bg-white/[0.06]"
                         >
                           <span className="min-w-0">
-                            <span className="block truncate text-xs font-extrabold text-ink">
+                            <span className="block truncate text-xs font-bold text-ink">
                               {p.artisanBusinessName ?? p.authorName}
                             </span>
-                            <span className="block truncate text-[11px] font-medium text-muted">
-                              {p.trade ? tradeById(p.trade).label : "Verified craft"}
-                              {p.areaId ? ` · ${areaLabel(p.areaId)}` : ""} · See services &amp; price ranges
+                            <span className="block truncate text-[11px] text-muted">
+                              {p.trade ? tradeById(p.trade).label : "Verified artisan"}
+                              {p.areaId ? ` · ${areaLabel(p.areaId)}` : ""} · View prices &amp; reviews
                             </span>
                           </span>
-                          <span className="inline-flex flex-none items-center gap-1 text-xs font-extrabold text-gold">
-                            View profile
+                          <span className="inline-flex flex-none items-center gap-1 rounded-lg bg-white/[0.08] px-3 py-1.5 text-xs font-bold text-ink">
+                            View pro
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                           </span>
                         </Link>
@@ -757,33 +952,40 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     </div>
                   )}
 
-                  {/* Subtle Engagement Summary Line */}
-                  <div className="flex items-center justify-between px-4 pt-2.5 text-xs font-medium text-muted sm:px-5">
-                    <span>{p.likeCount === 1 ? "1 reaction" : `${p.likeCount} reactions`}</span>
+                  {/* Reactions & Comment Count Row */}
+                  <div className="flex items-center justify-between px-4 py-2.5 text-xs text-muted">
+                    <div className="flex items-center gap-1.5 tabular-nums">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-trust text-white">
+                        <ThumbsUp className="h-2.5 w-2.5 fill-white" aria-hidden />
+                      </span>
+                      <span>{p.likeCount}</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: !showComments }))}
-                      className="hover:text-ink hover:underline"
+                      className="tabular-nums hover:text-ink hover:underline"
                     >
                       {p.comments.length === 1 ? "1 comment" : `${p.comments.length} comments`}
                     </button>
                   </div>
 
-                  {/* 4-Button LinkedIn Action Bar */}
-                  <div className="mt-2 grid grid-cols-4 border-t border-line px-1 py-1 sm:px-2">
+                  {/* Facebook Action Bar */}
+                  <div className="mx-3 grid grid-cols-4 border-t border-line/70 py-1">
                     <button
                       type="button"
                       onClick={() => void handleLike(p.id)}
-                      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${p.likedByMe ? "text-gold" : "text-slate hover:bg-white/5 hover:text-ink"}`}
+                      className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${
+                        p.likedByMe ? "text-link" : "text-slate hover:bg-white/[0.06] hover:text-ink"
+                      }`}
                     >
-                      <Heart className={`h-4 w-4 ${p.likedByMe ? "fill-gold text-gold" : ""}`} aria-hidden />
+                      <ThumbsUp className={`h-4 w-4 ${p.likedByMe ? "fill-link text-link" : ""}`} aria-hidden />
                       <span>Like</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: !showComments }))}
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                      onClick={() => focusCommentBox(p.id)}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
                     >
                       <MessageCircle className="h-4 w-4" aria-hidden />
                       <span>Comment</span>
@@ -792,7 +994,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     {p.artisanId && p.artisanId !== me?.id ? (
                       <Link
                         href={`/artisans/${p.artisanId}#request`}
-                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/5 hover:text-gold"
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-gold"
                       >
                         <Briefcase className="h-4 w-4" aria-hidden />
                         <span>Quote</span>
@@ -800,7 +1002,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     ) : (
                       <Link
                         href="/jobs"
-                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
                       >
                         <Briefcase className="h-4 w-4" aria-hidden />
                         <span>Jobs</span>
@@ -810,7 +1012,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     <button
                       type="button"
                       onClick={() => void handleShare(p)}
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-slate transition hover:bg-white/5 hover:text-ink"
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
                     >
                       {copiedId === p.id ? (
                         <>
@@ -826,37 +1028,46 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     </button>
                   </div>
 
-                  {/* Comments Drawer */}
+                  {/* Facebook Comment Thread & Inline Reply Input */}
                   {(showComments || p.comments.length > 0) && (
-                    <div className="space-y-3 border-t border-line/60 bg-white/[0.015] px-4 py-3 sm:px-5">
+                    <div className="space-y-3 border-t border-line/60 px-4 py-3">
+                      {!showComments && p.comments.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: true }))}
+                          className="text-xs font-bold text-slate hover:text-ink hover:underline"
+                        >
+                          View more comments ({p.comments.length - 1})
+                        </button>
+                      )}
+
                       {p.comments.length > 0 && (
-                        <ul className="space-y-2">
+                        <ul className="space-y-2.5">
                           {(showComments ? p.comments : p.comments.slice(-1)).map((c) => (
-                            <li key={c.id} className="rounded-2xl bg-white/[0.04] px-3.5 py-2.5 text-sm">
-                              <div className="flex items-center justify-between gap-2">
-                                {c.artisanId ? (
-                                  <Link href={`/artisans/${c.artisanId}`} className="font-bold text-ink hover:text-gold">
-                                    {c.authorName}
-                                  </Link>
-                                ) : (
-                                  <span className="font-bold text-ink">{c.authorName}</span>
-                                )}
-                                <span className="text-[11px] text-muted">{timeAgo(c.createdAt)}</span>
+                            <li key={c.id} className="flex items-start gap-2">
+                              <Avatar name={c.authorName} size={30} />
+                              <div className="min-w-0 flex-1">
+                                <div className="inline-block max-w-full rounded-2xl bg-white/[0.07] px-3.5 py-2 text-[13px]">
+                                  {c.artisanId ? (
+                                    <Link href={`/artisans/${c.artisanId}`} className="block font-bold text-ink hover:underline">
+                                      {c.authorName}
+                                    </Link>
+                                  ) : (
+                                    <span className="block font-bold text-ink">{c.authorName}</span>
+                                  )}
+                                  <p className="mt-0.5 whitespace-pre-wrap break-words text-slate">{c.body}</p>
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-3 px-2 text-[11px] font-semibold text-muted">
+                                  <span>{timeAgo(c.createdAt)}</span>
+                                  {c.artisanId && (
+                                    <Link href={`/artisans/${c.artisanId}`} className="hover:text-ink hover:underline">
+                                      View profile
+                                    </Link>
+                                  )}
+                                </div>
                               </div>
-                              <p className="mt-1 whitespace-pre-wrap break-words text-slate">{c.body}</p>
                             </li>
                           ))}
-                          {!showComments && p.comments.length > 1 && (
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: true }))}
-                                className="text-xs font-bold text-link hover:underline"
-                              >
-                                View all {p.comments.length} comments
-                              </button>
-                            </li>
-                          )}
                         </ul>
                       )}
 
@@ -869,22 +1080,33 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                           className="space-y-2"
                         >
                           <div className="flex items-center gap-2">
-                            <input
-                              value={commentText[p.id] ?? ""}
-                              onChange={(e) => setCommentText((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                              maxLength={600}
-                              placeholder="Write a comment..."
-                              aria-label="Write a comment"
-                              className="min-h-10 flex-1 rounded-full border border-line bg-solid px-4 text-sm text-ink placeholder:text-muted focus:border-trust focus:outline-none"
+                            <Avatar
+                              name={me ? me.name : viewer.name}
+                              size={30}
+                              trade={me?.trade}
+                              photoId={me?.photoId}
                             />
-                            <button
-                              type="submit"
-                              disabled={commentBusy[p.id] || !(commentText[p.id] ?? "").trim()}
-                              aria-label="Send comment"
-                              className="inline-flex h-10 w-10 flex-none items-center justify-center rounded-full bg-gold text-midnight transition hover:brightness-95 disabled:opacity-50"
-                            >
-                              <Send className="h-4 w-4" />
-                            </button>
+                            <div className="flex flex-1 items-center rounded-full bg-white/[0.07] pl-3.5 pr-1.5 focus-within:ring-1 focus-within:ring-trust">
+                              <input
+                                ref={(el) => {
+                                  commentInputRefs.current[p.id] = el;
+                                }}
+                                value={commentText[p.id] ?? ""}
+                                onChange={(e) => setCommentText((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                                maxLength={600}
+                                placeholder="Write a comment..."
+                                aria-label="Write a comment"
+                                className="h-9 flex-1 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                disabled={commentBusy[p.id] || !(commentText[p.id] ?? "").trim()}
+                                aria-label="Send comment"
+                                className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-trust text-white transition hover:bg-[#1c43b8] disabled:opacity-40"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <ErrorNote message={commentError[p.id] ?? null} />
                         </form>
@@ -903,7 +1125,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                   onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
                   className="w-full sm:w-auto"
                 >
-                  Show more posts ({remaining} remaining)
+                  See more posts ({remaining} remaining)
                 </Button>
               </div>
             )}
@@ -911,22 +1133,61 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
         )}
       </div>
 
-      {/* Right Rail: Safety, Quick Actions & Trending Trades */}
-      <aside className="hidden space-y-4 lg:sticky lg:top-24 lg:block">
-        <Card className="p-5">
-          <div className="flex items-center gap-2 text-gold">
-            <ShieldCheck className="h-5 w-5" aria-hidden />
-            <h2 className="font-display text-base font-extrabold text-ink">Protected on Sabihand</h2>
+      {/* Right Rail: Facebook-style Protection Notice, Verified Pros (Contacts) & Active Trades */}
+      <aside className="hidden space-y-5 lg:sticky lg:top-24 lg:block">
+        <div className="rounded-2xl border border-line bg-solid p-4">
+          <div className="flex items-center gap-2 text-verified">
+            <ShieldCheck className="h-4 w-4" aria-hidden />
+            <h2 className="text-sm font-extrabold text-ink">Sabihand Escrow</h2>
           </div>
-          <p className="mt-2 text-sm leading-relaxed text-slate">
-            Keep quotes, chat, and payments inside Sabihand. Phone numbers and external handles stay blocked automatically so your money stays protected until the job is confirmed.
+          <p className="mt-1.5 text-xs leading-relaxed text-slate">
+            Keep quotes, messages, and payments inside Sabihand. Off-platform numbers stay blocked automatically.
           </p>
-        </Card>
+          <Link href="/jobs" className="mt-2.5 inline-flex items-center gap-1 text-xs font-bold text-link hover:underline">
+            {me ? "Browse open jobs" : "Post a protected job"}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+        </div>
+
+        {verifiedPros.length > 0 && (
+          <div className="border-t border-line/70 pt-4">
+            <div className="mb-2 flex items-center justify-between px-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Verified pros</h2>
+              <Link href="/artisans" className="text-xs font-bold text-link hover:underline">
+                See all
+              </Link>
+            </div>
+            <ul className="space-y-0.5">
+              {verifiedPros.map((a) => (
+                <li key={a.id}>
+                  <Link
+                    href={`/artisans/${a.id}`}
+                    className="flex items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-white/[0.06]"
+                  >
+                    <Avatar
+                      name={a.name}
+                      size={34}
+                      trade={a.trade}
+                      photoId={a.photoId}
+                      verified
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink">{a.businessName}</p>
+                      <p className="truncate text-[11px] text-muted">
+                        {tradeById(a.trade).label} · {a.areaIds[0] ? areaLabel(a.areaIds[0]) : "Nigeria"}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {topTrades.length > 0 && (
-          <Card className="p-5">
-            <h2 className="font-display text-base font-extrabold text-ink">Active trades today</h2>
-            <ul className="mt-3 space-y-1">
+          <div className="border-t border-line/70 pt-4">
+            <h2 className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-muted">Active trades today</h2>
+            <ul className="space-y-0.5">
               {topTrades.map(([t, count]) => {
                 const active = tradeFilter === t;
                 return (
@@ -937,34 +1198,135 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                         setTradeFilter(active ? "" : t);
                         resetPagination();
                       }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition ${active ? "bg-white text-midnight" : "text-slate hover:bg-white/5 hover:text-ink"}`}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition ${
+                        active ? "bg-trust text-white" : "text-slate hover:bg-white/[0.06] hover:text-ink"
+                      }`}
                     >
                       <span className="truncate">{tradeById(t).plural}</span>
-                      <span className={`flex-none whitespace-nowrap tabular-nums text-xs ${active ? "text-midnight/80" : "text-muted"}`}>
-                        {count} posts
+                      <span className={`flex-none tabular-nums text-xs ${active ? "text-white/80" : "text-muted"}`}>
+                        {count}
                       </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
-          </Card>
+          </div>
         )}
-
-        <Card className="space-y-3 p-5">
-          <h2 className="font-display text-base font-extrabold">Quick actions</h2>
-          <LinkButton href="/jobs" variant="gold" className="w-full !text-sm">
-            <Briefcase className="h-4 w-4" aria-hidden />
-            {me ? "Browse open jobs" : "Post an open job"}
-          </LinkButton>
-          {!me && (
-            <LinkButton href="/artisans" variant="ghost" className="w-full !text-sm">
-              <Compass className="h-4 w-4" aria-hidden />
-              Find an artisan
-            </LinkButton>
-          )}
-        </Card>
       </aside>
+
+      {/* Facebook Story Viewer Lightbox */}
+      {activeStory && activeStory.imageId && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Work showcase by ${activeStory.authorName}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 backdrop-blur-md sm:p-6"
+          onClick={() => setActiveStoryIndex(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-line bg-solid shadow-2xl"
+          >
+            {/* Top Story Progress Bar & Author */}
+            <div className="absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/80 via-black/40 to-transparent p-3.5">
+              <div className="mb-2.5 flex gap-1">
+                {storyPosts.map((s, idx) => (
+                  <span
+                    key={s.id}
+                    className={`h-0.5 flex-1 rounded-full ${idx <= (activeStoryIndex ?? 0) ? "bg-white" : "bg-white/30"}`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar
+                    name={activeStory.authorName}
+                    size={34}
+                    trade={activeStory.trade}
+                    photoId={activeStory.artisanPhotoId}
+                    verified={activeStory.artisanVerified}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-white">{activeStory.artisanBusinessName ?? activeStory.authorName}</p>
+                    <p className="truncate text-[11px] text-white/75">
+                      {activeStory.trade ? tradeById(activeStory.trade).label : "Showcase"} · {timeAgo(activeStory.createdAt)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveStoryIndex(null)}
+                  aria-label="Close story"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/80"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Image */}
+            <div className="relative bg-black">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageSrc(activeStory.imageId)}
+                alt={activeStory.authorName}
+                referrerPolicy="no-referrer"
+                className="aspect-[4/5] max-h-[64vh] w-full object-cover"
+              />
+              {activeStoryIndex !== null && activeStoryIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStoryIndex(activeStoryIndex - 1)}
+                  aria-label="Previous story"
+                  className="absolute left-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+              {activeStoryIndex !== null && activeStoryIndex < storyPosts.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStoryIndex(activeStoryIndex + 1)}
+                  aria-label="Next story"
+                  className="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+
+            {/* Bottom Caption + Direct Booking CTA */}
+            <div className="space-y-3 p-4">
+              <p className="line-clamp-3 text-sm leading-relaxed text-slate">{activeStory.body}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleLike(activeStory.id)}
+                  className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition ${
+                    activeStory.likedByMe
+                      ? "border-trust/60 bg-trust/15 text-link"
+                      : "border-line bg-white/[0.05] text-slate hover:text-ink"
+                  }`}
+                >
+                  <ThumbsUp className={`h-4 w-4 ${activeStory.likedByMe ? "fill-link" : ""}`} aria-hidden />
+                  <span className="tabular-nums">{activeStory.likeCount}</span>
+                </button>
+                {activeStory.artisanId && (
+                  <Link
+                    href={`/artisans/${activeStory.artisanId}`}
+                    onClick={() => setActiveStoryIndex(null)}
+                    className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-trust px-4 text-xs font-bold text-white transition hover:bg-[#1c43b8]"
+                  >
+                    View artisan &amp; prices
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,8 +6,8 @@ import { getViewer } from "@/server/session";
 export const metadata = { title: "Chat" };
 export const dynamic = "force-dynamic";
 
-export default async function ChatPage() {
-  const viewer = await getViewer();
+export default async function ChatPage({ searchParams }: { searchParams: Promise<{ booking?: string }> }) {
+  const [viewer, sp] = await Promise.all([getViewer(), searchParams]);
   let threads: Awaited<ReturnType<typeof listChatThreads>> = [];
   if (viewer && dbConfigured) {
     try {
@@ -16,5 +16,5 @@ export default async function ChatPage() {
       console.error("chat page load failed", e);
     }
   }
-  return <ChatInbox initialThreads={threads} />;
+  return <ChatInbox initialThreads={threads} initialBookingId={sp.booking} />;
 }

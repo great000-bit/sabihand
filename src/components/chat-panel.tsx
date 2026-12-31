@@ -1,8 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { refreshUnread } from "@/lib/unread";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BadgeCheck,
+  Check,
+  CheckCheck,
+  Plus,
+  Send,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { containsContactInfoWithHistory } from "@/lib/contact-guard";
+import type { Trade } from "@/lib/types";
+import { refreshUnread } from "@/lib/unread";
+import { Avatar } from "./artisan-card";
 
 interface Msg {
   id: string;
@@ -16,10 +30,18 @@ interface Msg {
 }
 
 const MAX = 2000;
+const CLUSTER_MS = 5 * 60 * 1000;
+
+const QUICK_REPLIES = [
+  "Hi, I am available to discuss this job now.",
+  "Could you share a quick update on your schedule?",
+  "Please review the quote on the job details page.",
+];
 
 function clock(iso: string) {
   return new Date(iso).toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" });
 }
+
 function dayLabel(iso: string) {
   const d = new Date(iso);
   const today = new Date();
@@ -29,18 +51,68 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString("en-NG", { day: "numeric", month: "short" });
 }
 
+function sameCluster(a: Msg | undefined, b: Msg | undefined): boolean {
+  if (!a || !b) return false;
+  if (a.senderId !== b.senderId) return false;
+  const da = new Date(a.at);
+  const db = new Date(b.at);
+  if (da.toDateString() !== db.toDateString()) return false;
+  return Math.abs(db.getTime() - da.getTime()) <= CLUSTER_MS;
+}
+
+function bubbleRadius(mine: boolean, prevSame: boolean, nextSame: boolean): string {
+  if (mine) {
+    if (prevSame && nextSame) return "rounded-[22px] rounded-r-[8px]";
+    if (prevSame) return "rounded-[22px] rounded-tr-[8px]";
+    if (nextSame) return "rounded-[22px] rounded-br-[8px]";
+    return "rounded-[22px]";
+  }
+  if (prevSame && nextSame) return "rounded-[22px] rounded-l-[8px]";
+  if (prevSame) return "rounded-[22px] rounded-tl-[8px]";
+  if (nextSame) return "rounded-[22px] rounded-bl-[8px]";
+  return "rounded-[22px]";
+}
+
+export interface ChatPanelProps {
+  bookingId: string;
+  viewerId: string;
+  otherName: string;
+  readOnlyReason?: string;
+  variant?: "embedded" | "threads";
+  subtitle?: string;
+  bookingHref?: string;
+  otherTrade?: Trade;
+  otherPhotoId?: string;
+  otherVerified?: boolean;
+  onBack?: () => void;
+}
+
 /**
- * Live chat for one booking. Sending shows the message at once. Receiving uses a request the server holds open for
- * a few seconds and answers the moment something arrives, so replies show up in about a second without a refresh.
+ * Live Threads-style chat panel for one booking. Sending displays optimistically;
+ * receiving uses a long-poll request so replies arrive immediately without refreshing.
  */
-export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { bookingId: string; viewerId: string; otherName: string; readOnlyReason?: string }) {
+export function ChatPanel({
+  bookingId,
+  viewerId,
+  otherName,
+  readOnlyReason,
+  variant = "embedded",
+  subtitle,
+  bookingHref,
+  otherTrade,
+  otherPhotoId,
+  otherVerified = false,
+  onBack,
+}: ChatPanelProps) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [seen, setSeen] = useState(0);
   const [closed, setClosed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [quickOpen, setQuickOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
   const cursor = useRef(0);
   const seenRef = useRef(0);
@@ -51,7 +123,9 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
       const known = new Set(cur.filter((m) => !m.state).map((m) => m.id));
       const kept = cur.filter((m) => !(m.state === "sending" && m.clientId && byClient.has(m.clientId)));
       const fresh = incoming.filter((m) => !known.has(m.id));
-      return [...kept.filter((m) => !m.state), ...fresh, ...kept.filter((m) => m.state)].sort((a, b) => (a.state ? 1 : 0) - (b.state ? 1 : 0) || a.seq - b.seq);
+      return [...kept.filter((m) => !m.state), ...fresh, ...kept.filter((m) => m.state)].sort(
+        (a, b) => (a.state ? 1 : 0) - (b.state ? 1 : 0) || a.seq - b.seq,
+      );
     });
     for (const m of incoming) cursor.current = Math.max(cursor.current, m.seq);
   }, []);
@@ -68,9 +142,16 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
         }
         const first = cursor.current === 0 && !loaded;
         try {
-          const q = new URLSearchParams({ after: String(cursor.current), seen: String(seenRef.current), read: "1" });
+          const q = new URLSearchParams({
+            after: String(cursor.current),
+            seen: String(seenRef.current),
+            read: "1",
+          });
           if (cursor.current > 0) q.set("wait", "1");
-          const res = await fetch(`/api/chat/${encodeURIComponent(bookingId)}?${q}`, { cache: "no-store", signal: ctl.signal });
+          const res = await fetch(`/api/chat/${encodeURIComponent(bookingId)}?${q}`, {
+            cache: "no-store",
+            signal: ctl.signal,
+          });
           if (!res.ok) {
             const j = (await res.json().catch(() => ({}))) as { error?: string };
             if (res.status === 401 || res.status === 404) return setError(j.error ?? "Chat not available.");
@@ -108,34 +189,57 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
 
   async function deliver(m: Msg) {
     try {
-      const res = await fetch(`/api/chat/${encodeURIComponent(bookingId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: m.body, clientId: m.clientId }) });
+      const res = await fetch(`/api/chat/${encodeURIComponent(bookingId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: m.body, clientId: m.clientId }),
+      });
       const j = (await res.json().catch(() => ({}))) as { message?: Msg; error?: string };
       if (!res.ok || !j.message) {
         setError(j.error ?? "Could not send that message.");
-        return setMsgs((cur) => cur.map((x) => (x.clientId === m.clientId && x.state ? { ...x, state: "failed" } : x)));
+        return setMsgs((cur) =>
+          cur.map((x) => (x.clientId === m.clientId && x.state ? { ...x, state: "failed" } : x)),
+        );
       }
       setError(null);
       merge([j.message]);
     } catch {
-      setMsgs((cur) => cur.map((x) => (x.clientId === m.clientId && x.state ? { ...x, state: "failed" } : x)));
+      setMsgs((cur) =>
+        cur.map((x) => (x.clientId === m.clientId && x.state ? { ...x, state: "failed" } : x)),
+      );
     }
   }
 
-  function send() {
-    const body = text.trim();
+  function send(override?: string) {
+    const body = (override ?? text).trim();
     if (!body || body.length > MAX) return;
-    const recentMine = msgs.filter((m) => m.senderId === viewerId && !m.state).slice(-4).map((m) => m.body);
+    const recentMine = msgs
+      .filter((m) => m.senderId === viewerId && !m.state)
+      .slice(-4)
+      .map((m) => m.body);
     const contact = containsContactInfoWithHistory(body, recentMine);
     if (contact.blocked) {
       setError(contact.reason);
       return;
     }
     setError(null);
+    setQuickOpen(false);
     const clientId = crypto.randomUUID();
-    const m: Msg = { id: `local-${clientId}`, seq: Number.MAX_SAFE_INTEGER, senderId: viewerId, body, at: new Date().toISOString(), clientId, state: "sending" };
+    const m: Msg = {
+      id: `local-${clientId}`,
+      seq: Number.MAX_SAFE_INTEGER,
+      senderId: viewerId,
+      body,
+      at: new Date().toISOString(),
+      clientId,
+      state: "sending",
+    };
     stick.current = true;
     setMsgs((cur) => [...cur, m]);
-    setText("");
+    if (override === undefined) {
+      setText("");
+      if (textareaRef.current) textareaRef.current.style.height = "auto";
+    }
     void deliver(m);
   }
 
@@ -146,90 +250,289 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
 
   const lastMine = [...msgs].reverse().find((m) => m.senderId === viewerId && !m.state);
   const disabled = Boolean(readOnlyReason) || closed;
+  const isThreads = variant === "threads";
 
   return (
-    <section aria-label={`Chat with ${otherName}`} className="overflow-hidden rounded-3xl border border-line bg-surface backdrop-blur-xl">
-      <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-        <div className="min-w-0">
-          <h2 className="truncate text-lg font-extrabold">Chat with {otherName}</h2>
-          <p className="text-xs text-muted">Keep chats and payments on Sabihand so you stay protected. Messages are checked automatically for safety.</p>
+    <section
+      aria-label={`Chat with ${otherName}`}
+      className={
+        isThreads
+          ? "flex h-[100dvh] min-h-0 w-full flex-col bg-mist md:h-full"
+          : "flex flex-col overflow-hidden rounded-3xl border border-line bg-solid"
+      }
+    >
+      {/* Clean Threads Conversation Header */}
+      <header className="flex h-16 flex-none items-center justify-between gap-3 border-b border-line/60 px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to messages"
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink transition hover:bg-white/[0.08] md:hidden"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          )}
+          <Avatar
+            name={otherName}
+            size={38}
+            trade={otherTrade}
+            photoId={otherPhotoId}
+            verified={otherVerified}
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="truncate text-[15px] font-bold text-ink">{otherName}</h2>
+              {otherVerified && <BadgeCheck className="h-4 w-4 flex-none text-link" aria-label="Verified" />}
+            </div>
+            <p className="truncate text-xs text-muted">
+              {subtitle ?? "Sabihand protected chat · Contact guard active"}
+            </p>
+          </div>
         </div>
-        <span className="inline-flex flex-none items-center gap-1.5 text-xs font-bold text-verified">
-          <span aria-hidden className="h-2 w-2 rounded-full bg-verified" /> Live
-        </span>
+
+        <div className="flex flex-none items-center gap-2">
+          {bookingHref ? (
+            <Link
+              href={bookingHref}
+              aria-label="Open job and escrow details"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-line/80 bg-white/[0.04] px-3.5 text-xs font-bold text-ink transition hover:bg-white/[0.1]"
+            >
+              <span className="hidden sm:inline">Job &amp; escrow</span>
+              <span className="sm:hidden">Job</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-link" aria-hidden />
+            </Link>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-verified">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+              <span>Protected</span>
+            </span>
+          )}
+        </div>
       </header>
 
+      {/* Scrollable Threads Message Stream */}
       <div
         ref={box}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}
-        className="flex h-80 flex-col gap-1 overflow-y-auto px-4 py-4"
+        className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3.5 py-4 sm:px-6 ${isThreads ? "" : "h-80 sm:h-96"}`}
         role="log"
         aria-live="polite"
       >
         {!loaded && !error && <p className="m-auto text-sm text-muted">Loading messages...</p>}
-        {loaded && msgs.length === 0 && <p className="m-auto max-w-xs text-center text-sm text-muted">No messages yet. Say hello and agree the details of the job here.</p>}
+
+        {loaded && msgs.length === 0 && (
+          <div className="m-auto flex max-w-xs flex-col items-center text-center">
+            <Avatar
+              name={otherName}
+              size={64}
+              trade={otherTrade}
+              photoId={otherPhotoId}
+              verified={otherVerified}
+            />
+            <p className="mt-3 text-base font-bold text-ink">{otherName}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Say hello and agree the job scope right here. External phone numbers and handles stay blocked automatically.
+            </p>
+          </div>
+        )}
+
         {msgs.map((m, i) => {
           const mine = m.senderId === viewerId;
           const prev = msgs[i - 1];
+          const next = msgs[i + 1];
           const newDay = !prev || new Date(prev.at).toDateString() !== new Date(m.at).toDateString();
-          const grouped = prev && !newDay && prev.senderId === m.senderId;
+          const prevSame = !newDay && sameCluster(prev, m);
+          const nextSame = sameCluster(m, next);
+          const isLastOfCluster = !nextSame;
+          const isLastSent = lastMine?.id === m.id && !readOnlyReason;
+
           return (
-            <div key={m.id} className={grouped ? "" : "mt-2"}>
-              {newDay && <p className="my-2 text-center text-xs font-bold uppercase tracking-wide text-muted">{dayLabel(m.at)}</p>}
-              <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-[15px] leading-snug ${mine ? "rounded-br-md bg-gold text-midnight" : "rounded-bl-md bg-white/10 text-ink"} ${m.state === "sending" ? "opacity-70" : ""}`}>
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                  <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-midnight/60" : "text-muted"}`}>
-                    {m.state === "sending" ? "Sending..." : m.state === "failed" ? "Not sent" : clock(m.at)}
-                  </p>
-                </div>
-              </div>
-              {m.state === "failed" && (
-                <p className="mt-1 text-right text-xs font-bold text-alert">
-                  Could not send. <button type="button" onClick={() => retry(m)} className="underline">Tap to retry</button>
+            <div key={m.id} className={prevSame ? "" : "mt-3"}>
+              {newDay && (
+                <p className="my-3 text-center text-[11px] font-medium text-muted">
+                  {dayLabel(m.at)}
                 </p>
               )}
-              {lastMine?.id === m.id && !readOnlyReason && (
-                <p className="mt-0.5 text-right text-[11px] font-semibold text-muted">{seen >= m.seq ? "Seen" : "Delivered"}</p>
+
+              <div className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+                {!mine && (
+                  <div className="w-7 flex-none">
+                    {isLastOfCluster && (
+                      <Avatar
+                        name={otherName}
+                        size={26}
+                        trade={otherTrade}
+                        photoId={otherPhotoId}
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div
+                  title={clock(m.at)}
+                  className={`max-w-[80%] px-4 py-2.5 text-[15px] leading-snug sm:max-w-[68%] ${bubbleRadius(
+                    mine,
+                    prevSame,
+                    nextSame,
+                  )} ${
+                    mine
+                      ? "border border-white/[0.06] bg-midnight-2 text-ink"
+                      : "bg-white/[0.10] text-ink"
+                  } ${m.state === "sending" ? "opacity-70" : ""}`}
+                >
+                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                </div>
+              </div>
+
+              {(m.state === "sending" || m.state === "failed" || isLastSent || (isLastOfCluster && !mine)) && (
+                <div
+                  className={`mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-muted ${
+                    mine ? "justify-end pr-1" : "justify-start pl-9"
+                  }`}
+                >
+                  {m.state === "sending" ? (
+                    <span>Sending...</span>
+                  ) : m.state === "failed" ? (
+                    <span className="font-semibold text-alert">
+                      Not sent ·{" "}
+                      <button type="button" onClick={() => retry(m)} className="underline">
+                        Retry
+                      </button>
+                    </span>
+                  ) : (
+                    <>
+                      <span>{clock(m.at)}</span>
+                      {isLastSent && (
+                        <span
+                          className={`inline-flex items-center gap-0.5 font-semibold ${
+                            seen >= m.seq ? "text-link" : "text-muted"
+                          }`}
+                        >
+                          <span aria-hidden>·</span>
+                          {seen >= m.seq ? (
+                            <>
+                              <CheckCheck className="h-3.5 w-3.5" aria-hidden />
+                              <span>Seen</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5" aria-hidden />
+                              <span>Delivered</span>
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
             </div>
           );
         })}
       </div>
 
-      {error && <p role="alert" className="border-t border-line bg-alert-soft px-5 py-2 text-sm font-semibold text-alert">{error}</p>}
+      {error && (
+        <p role="alert" className="border-t border-alert/25 bg-alert-soft px-4 py-2.5 text-xs font-semibold text-alert sm:px-6 sm:text-sm">
+          {error}
+        </p>
+      )}
 
+      {/* Quick Replies Drawer */}
+      {quickOpen && !disabled && (
+        <div className="border-t border-line/60 bg-solid px-3.5 py-2.5 sm:px-5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted">Quick replies</span>
+            <button
+              type="button"
+              onClick={() => setQuickOpen(false)}
+              aria-label="Close quick replies"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_REPLIES.map((reply) => (
+              <button
+                key={reply}
+                type="button"
+                onClick={() => {
+                  setText(reply);
+                  setQuickOpen(false);
+                  textareaRef.current?.focus();
+                }}
+                className="rounded-full border border-line/80 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-ink transition hover:bg-white/[0.12]"
+              >
+                {reply}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Threads Floating Pill Composer */}
       {disabled ? (
-        <p className="border-t border-line px-5 py-4 text-sm text-slate">{readOnlyReason ?? "This chat is closed because the request was declined or cancelled."}</p>
+        <p className="border-t border-line/60 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-slate sm:px-6 sm:text-sm">
+          {readOnlyReason ?? "This conversation is closed because the request was declined or cancelled."}
+        </p>
       ) : (
         <form
-          className="flex items-end gap-2 border-t border-line p-3"
+          className={`flex items-end gap-2 px-3 pt-2.5 sm:px-5 ${
+            isThreads ? "pb-[max(0.85rem,env(safe-area-inset-bottom))]" : "border-t border-line/60 pb-3"
+          }`}
           onSubmit={(e) => {
             e.preventDefault();
             send();
           }}
         >
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            maxLength={MAX}
-            placeholder="Write a message"
-            aria-label="Message"
-            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border-2 border-line bg-surface px-4 py-2.5 text-[16px] text-ink placeholder:text-muted focus:border-trust"
-          />
-          <button type="submit" disabled={!text.trim()} className="inline-flex min-h-11 flex-none items-center justify-center rounded-full bg-gold px-5 text-[15px] font-extrabold text-midnight transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">
-            Send
+          <button
+            type="button"
+            onClick={() => setQuickOpen((v) => !v)}
+            aria-label="Toggle quick replies"
+            aria-expanded={quickOpen}
+            className={`inline-flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line/80 transition ${
+              quickOpen ? "bg-ink text-mist" : "bg-white/[0.06] text-slate hover:bg-white/[0.12] hover:text-ink"
+            }`}
+          >
+            <Plus className={`h-5 w-5 transition-transform ${quickOpen ? "rotate-45" : ""}`} aria-hidden />
           </button>
+
+          <div className="flex min-h-11 flex-1 items-center gap-2 rounded-full border border-white/[0.10] bg-white/[0.07] pl-4 pr-1.5 focus-within:border-white/25">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 120)}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              rows={1}
+              maxLength={MAX}
+              placeholder="Message..."
+              aria-label="Message"
+              className="max-h-28 w-full resize-none bg-transparent py-2 text-[15px] leading-snug text-ink placeholder:text-muted focus:outline-none"
+            />
+
+            <button
+              type="submit"
+              disabled={!text.trim()}
+              aria-label="Send message"
+              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-mist transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-muted"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
         </form>
       )}
     </section>
@@ -240,7 +543,10 @@ export function ChatPanel({ bookingId, viewerId, otherName, readOnlyReason }: { 
 export function UnreadPill({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
-    <span aria-label={`${n} unread ${n === 1 ? "message" : "messages"}`} className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-extrabold leading-5 text-midnight">
+    <span
+      aria-label={`${n} unread ${n === 1 ? "message" : "messages"}`}
+      className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-extrabold leading-5 text-midnight tabular-nums"
+    >
       {n > 9 ? "9+" : n}
     </span>
   );

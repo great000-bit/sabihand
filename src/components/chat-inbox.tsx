@@ -2,32 +2,177 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowUpRight, BadgeCheck, MessageSquare, Search, ShieldCheck } from "lucide-react";
+import {
+  BadgeCheck,
+  Briefcase,
+  Compass,
+  Home,
+  MessageSquare,
+  Plus,
+  Search,
+  Send,
+  SlidersHorizontal,
+  SquarePen,
+  User,
+  X,
+} from "lucide-react";
 import { areaLabel, tradeById } from "@/lib/catalog";
+import {
+  compactTimeAgo,
+  duplicateNames,
+  filterThreads,
+  type EnrichedThread,
+  type ThreadTab,
+} from "@/lib/chat-threads";
 import { useStore } from "@/lib/store";
 import type { ChatThreadSummary } from "@/lib/types";
 import { useUnread } from "@/lib/unread";
 import { Avatar } from "./artisan-card";
 import { ChatPanel } from "./chat-panel";
+import { Logo } from "./chrome";
 import { SignedInOnly } from "./gate";
-import { Card, LinkButton, StatusPill } from "./ui";
+import { LinkButton } from "./ui";
 
-function shortTime(iso?: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const sameDay = d.toDateString() === new Date().toDateString();
-  if (sameDay) return d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" });
-  return d.toLocaleDateString("en-NG", { day: "numeric", month: "short" });
+const TABS: { id: ThreadTab; label: string }[] = [
+  { id: "inbox", label: "Inbox" },
+  { id: "live", label: "Live chats" },
+  { id: "requests", label: "Requests" },
+];
+
+function DesktopRail({ unreadTotal }: { unreadTotal: number }) {
+  const { me } = useStore();
+
+  const navItems = [
+    { href: "/feeds", label: "Feeds", icon: Home, active: false },
+    { href: "/artisans", label: "Find pros", icon: Search, active: false },
+    { href: "/chat", label: "Messages", icon: Send, active: true, badge: unreadTotal },
+    { href: "/jobs", label: "Jobs", icon: Briefcase, active: false },
+    { href: "/account", label: "Account", icon: User, active: false },
+  ];
+
+  return (
+    <aside
+      aria-label="Primary workspace navigation"
+      className="hidden h-full flex-col justify-between border-r border-line/60 bg-mist px-2.5 py-5 md:flex lg:px-4"
+    >
+      <div className="space-y-6">
+        <Link
+          href="/feeds"
+          aria-label="Sabihand home"
+          className="flex h-10 items-center justify-center rounded-xl px-1 lg:justify-start lg:px-2"
+        >
+          <span className="hidden lg:inline-flex">
+            <Logo width={120} />
+          </span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold font-display text-base font-extrabold text-midnight lg:hidden">
+            S
+          </span>
+        </Link>
+
+        <nav className="space-y-1" aria-label="Main">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.label}
+                aria-current={item.active ? "page" : undefined}
+                className={`flex h-11 items-center justify-center gap-3 rounded-xl px-2.5 text-[15px] transition lg:justify-start lg:px-3 ${
+                  item.active
+                    ? "bg-white/[0.09] font-bold text-ink"
+                    : "font-medium text-slate hover:bg-white/[0.05] hover:text-ink"
+                }`}
+              >
+                <Icon className="h-[20px] w-[20px] flex-none" aria-hidden />
+                <span className="hidden truncate lg:inline">{item.label}</span>
+                {item.badge && item.badge > 0 ? (
+                  <span className="ml-auto hidden min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-extrabold leading-5 text-midnight tabular-nums lg:inline-flex">
+                    {item.badge > 9 ? "9+" : item.badge}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="hidden border-t border-line/50 pt-4 lg:block">
+          <p className="mb-2 px-3 text-xs font-semibold text-muted">Shortcuts</p>
+          <div className="space-y-0.5 text-sm">
+            <Link
+              href="/jobs"
+              className="flex items-center gap-3 rounded-xl px-3 py-2 text-slate transition hover:bg-white/[0.05] hover:text-ink"
+            >
+              <Briefcase className="h-4 w-4 text-muted" aria-hidden />
+              <span className="truncate">{me ? "Browse open jobs" : "Post a job"}</span>
+            </Link>
+            {me ? (
+              <Link
+                href={`/artisans/${me.id}`}
+                className="flex items-center gap-3 rounded-xl px-3 py-2 text-slate transition hover:bg-white/[0.05] hover:text-ink"
+              >
+                <Compass className="h-4 w-4 text-muted" aria-hidden />
+                <span className="truncate">Public profile</span>
+              </Link>
+            ) : (
+              <Link
+                href="/artisan/join"
+                className="flex items-center gap-3 rounded-xl px-3 py-2 text-gold/90 transition hover:bg-white/[0.05] hover:text-gold"
+              >
+                <Compass className="h-4 w-4" aria-hidden />
+                <span className="truncate">Offer your services</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <Link
+        href="/feeds?compose=1"
+        aria-label="New post"
+        title="New post"
+        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink text-sm font-bold text-mist transition hover:bg-white"
+      >
+        <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden />
+        <span className="hidden lg:inline">New post</span>
+      </Link>
+    </aside>
+  );
 }
 
-function InboxView({ initialThreads }: { initialThreads: ChatThreadSummary[] }) {
+function InboxView({
+  initialThreads,
+  initialBookingId,
+}: {
+  initialThreads: ChatThreadSummary[];
+  initialBookingId?: string;
+}) {
   const { viewer, me } = useStore();
   const unread = useUnread();
+  const hasRequestedBooking = Boolean(
+    initialBookingId && initialThreads.some((t) => t.bookingId === initialBookingId),
+  );
   const [threads, setThreads] = useState<ChatThreadSummary[]>(initialThreads);
-  const [selectedId, setSelectedId] = useState<string | null>(initialThreads[0]?.bookingId ?? null);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    hasRequestedBooking ? initialBookingId! : initialThreads[0]?.bookingId ?? null,
+  );
+  const [mobileOpen, setMobileOpen] = useState(hasRequestedBooking);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [tab, setTab] = useState<ThreadTab>("inbox");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+
+  // Hide mobile floating bottom tab bar while an active conversation fills the phone screen.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (mobileOpen) {
+      root.dataset.chatThread = "open";
+    } else {
+      delete root.dataset.chatThread;
+    }
+    return () => {
+      delete root.dataset.chatThread;
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     if (!viewer) return;
@@ -54,23 +199,19 @@ function InboxView({ initialThreads }: { initialThreads: ChatThreadSummary[] }) 
     };
   }, [viewer]);
 
-  const enriched = useMemo(() => {
+  const enriched: EnrichedThread[] = useMemo(() => {
     return threads.map((t) => ({
       ...t,
       liveUnread: unread.byBooking[t.bookingId] ?? t.unread,
     }));
   }, [threads, unread.byBooking]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return enriched.filter((t) => {
-      if (filter === "unread" && t.liveUnread <= 0) return false;
-      if (!q) return true;
-      return `${t.otherName} ${t.title} ${tradeById(t.trade).label} ${areaLabel(t.areaId)} ${t.lastMessage ?? ""}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [enriched, filter, query]);
+  const dupes = useMemo(() => duplicateNames(threads), [threads]);
+
+  const filtered = useMemo(
+    () => filterThreads(enriched, { tab, unreadOnly, query }),
+    [enriched, tab, unreadOnly, query],
+  );
 
   const active = useMemo(() => {
     return enriched.find((t) => t.bookingId === selectedId) ?? filtered[0] ?? null;
@@ -80,189 +221,271 @@ function InboxView({ initialThreads }: { initialThreads: ChatThreadSummary[] }) 
 
   if (threads.length === 0) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-extrabold sm:text-4xl">Messages</h1>
-          <p className="mt-1 text-slate">Direct client and artisan conversations linked to your bookings.</p>
-        </div>
-        <Card className="mx-auto max-w-xl p-8 text-center sm:p-10">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold">
-            <MessageSquare className="h-6 w-6" aria-hidden />
+      <div className="min-h-[100dvh] w-full bg-mist md:grid md:h-[100dvh] md:grid-cols-[72px_minmax(0,1fr)] lg:grid-cols-[232px_minmax(0,1fr)]">
+        <DesktopRail unreadTotal={unread.total} />
+
+        <div className="flex min-h-[100dvh] flex-col px-5 pb-28 pt-5 md:min-h-0 md:items-center md:justify-center md:p-10">
+          <div className="mb-10 flex items-center justify-between md:hidden">
+            <h1 className="font-display text-[32px] font-extrabold leading-none tracking-tight text-ink">
+              Messages
+            </h1>
+            <Link
+              href="/jobs"
+              aria-label="Browse jobs"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white/[0.05] text-ink"
+            >
+              <SquarePen className="h-5 w-5" aria-hidden />
+            </Link>
           </div>
-          <h2 className="mt-4 text-2xl font-extrabold">No conversations yet</h2>
-          <p className="mt-2 text-slate">
-            {me
-              ? "When customers request your services or accept your quote on an open job, their messages appear here."
-              : "Request an artisan or post an open job to start chatting safely inside Sabihand."}
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <LinkButton href="/jobs" variant="gold">
-              {me ? "Browse open jobs" : "Go to jobs"}
-            </LinkButton>
-            {!me && (
-              <LinkButton href="/artisans" variant="ghost">
-                Find an artisan
+
+          <div className="mx-auto my-auto max-w-sm text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.07] text-ink">
+              <MessageSquare className="h-6 w-6" aria-hidden />
+            </div>
+            <h2 className="mt-4 text-2xl font-extrabold text-ink">No messages yet</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate">
+              {me
+                ? "When customers request your services or accept your quote on an open job, conversations appear here."
+                : "Request an artisan or post an open job to start chatting safely inside Sabihand."}
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <LinkButton href="/jobs" variant="gold">
+                {me ? "Browse open jobs" : "Go to jobs"}
               </LinkButton>
-            )}
+              {!me && (
+                <LinkButton href="/artisans" variant="ghost">
+                  Find an artisan
+                </LinkButton>
+              )}
+            </div>
           </div>
-        </Card>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-extrabold sm:text-4xl">Messages</h1>
-          <p className="mt-1 text-sm text-slate">
-            Client and artisan threads. Phone numbers and outside contact handles stay blocked automatically.
-          </p>
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-verified">
-          <ShieldCheck className="h-4 w-4" aria-hidden /> Contact guard active
-        </span>
-      </div>
+    <div className="min-h-[100dvh] w-full bg-mist md:grid md:h-[100dvh] md:grid-cols-[72px_320px_minmax(0,1fr)] lg:grid-cols-[232px_360px_minmax(0,1fr)]">
+      {/* Column 1: Desktop & Tablet Left Vertical Rail (Threads-style) */}
+      <DesktopRail unreadTotal={unread.total} />
 
-      <div className="grid gap-4 md:grid-cols-[340px_minmax(0,1fr)] md:items-start">
-        {/* Thread list (hidden on mobile when a conversation is opened) */}
-        <Card className={`overflow-hidden ${mobileOpen ? "hidden md:block" : "block"}`}>
-          <div className="space-y-3 border-b border-line p-4">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search messages or jobs"
-                aria-label="Search conversations"
-                className="min-h-10 w-full rounded-full border border-line bg-solid pl-10 pr-4 text-sm text-ink placeholder:text-muted focus:border-trust focus:outline-none"
-              />
-            </div>
-
-            <div className="flex gap-1 rounded-full border border-line bg-white/5 p-1" role="tablist">
-              {(
-                [
-                  ["all", "All"],
-                  ["unread", "Unread"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={filter === id}
-                  onClick={() => setFilter(id)}
-                  className={`flex-1 rounded-full py-1.5 text-xs font-extrabold uppercase tracking-wide transition ${filter === id ? "bg-white text-midnight" : "text-slate hover:text-ink"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+      {/* Column 2: Threads Messages Inbox List (Full-screen on mobile until a thread is opened) */}
+      <aside
+        aria-label="Messages"
+        className={`flex min-h-[100dvh] flex-col border-line/60 bg-mist md:h-full md:min-h-0 md:border-r ${
+          mobileOpen ? "hidden md:flex" : "flex"
+        }`}
+      >
+        <div className="flex flex-col gap-3.5 px-4 pb-3 pt-4 md:px-4 md:pt-5">
+          {/* Header: Large Threads title on mobile, clean title + compose action on both */}
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="font-display text-[32px] font-extrabold leading-none tracking-tight text-ink md:text-[22px]">
+              Messages
+            </h1>
+            <Link
+              href="/jobs"
+              aria-label={me ? "Browse open jobs" : "Post a job to start chatting"}
+              title={me ? "Browse open jobs" : "Start a new request"}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white/[0.05] text-ink transition hover:bg-white/[0.11] md:h-9 md:w-9 md:border-transparent md:bg-transparent"
+            >
+              <SquarePen className="h-5 w-5" aria-hidden />
+            </Link>
           </div>
 
-          <ul className="max-h-[65vh] divide-y divide-line/60 overflow-y-auto">
-            {filtered.length === 0 ? (
-              <li className="p-6 text-center text-sm text-muted">No conversations match your filter.</li>
-            ) : (
-              filtered.map((t) => {
-                const isSelected = active?.bookingId === t.bookingId;
-                return (
-                  <li key={t.bookingId}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedId(t.bookingId);
-                        setMobileOpen(true);
-                      }}
-                      className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition ${isSelected ? "bg-white/[0.08]" : "hover:bg-white/[0.04]"}`}
-                    >
-                      <Avatar
-                        name={t.otherName}
-                        size={42}
-                        trade={t.trade}
-                        photoId={t.otherPhotoId}
-                        verified={t.otherVerified}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex min-w-0 items-center gap-1 font-extrabold text-ink">
-                            <span className="truncate text-sm">{t.otherName}</span>
-                            {t.otherVerified && <BadgeCheck className="h-3.5 w-3.5 flex-none text-verified" aria-hidden />}
-                          </span>
-                          <span className="flex-none text-[11px] font-medium text-muted">{shortTime(t.lastMessageAt)}</span>
-                        </div>
-                        <p className="truncate text-xs font-semibold text-gold">{t.title}</p>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <p className="truncate text-xs text-slate">
-                            {t.lastMessage ?? "No messages yet — open to start chatting"}
-                          </p>
-                          {t.liveUnread > 0 && (
-                            <span className="flex h-5 min-w-5 flex-none items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-extrabold text-midnight tabular-nums">
-                              {t.liveUnread > 9 ? "9+" : t.liveUnread}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                );
-              })
+          {/* Search input: below pills on mobile (matching Threads iOS), above pills on desktop (matching Threads Web) */}
+          <div className="relative order-3 md:order-2">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              aria-hidden
+            />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search"
+              aria-label="Search messages"
+              className="h-11 w-full rounded-2xl bg-white/[0.07] pl-10 pr-9 text-[15px] text-ink placeholder:text-muted focus:bg-white/[0.10] focus:outline-none md:h-10 md:rounded-full md:text-sm"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
-          </ul>
-        </Card>
+          </div>
 
-        {/* Active Conversation Pane */}
-        <div className={`min-w-0 space-y-3 ${mobileOpen ? "block" : "hidden md:block"}`}>
-          {active ? (
-            <>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 items-center gap-3">
+          {/* Pill filter row: above Search on mobile (Threads iOS), below Search on desktop (Threads Web) */}
+          <div className="no-scrollbar order-2 flex items-center gap-2 overflow-x-auto pb-0.5 md:order-3">
+            <button
+              type="button"
+              onClick={() => setUnreadOnly((v) => !v)}
+              aria-pressed={unreadOnly}
+              aria-label="Toggle unread only"
+              title={unreadOnly ? "Showing unread only" : "Filter unread only"}
+              className={`inline-flex h-10 w-10 flex-none items-center justify-center rounded-full border transition md:h-9 md:w-9 ${
+                unreadOnly
+                  ? "border-ink bg-ink text-mist"
+                  : "border-line/70 bg-white/[0.06] text-ink hover:bg-white/[0.12]"
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden />
+            </button>
+
+            <div className="flex items-center gap-2" role="tablist" aria-label="Message folders">
+              {TABS.map((t) => {
+                const selected = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={selected}
+                    onClick={() => setTab(t.id)}
+                    className={`min-h-10 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition md:min-h-9 md:px-3.5 md:text-[13px] ${
+                      selected
+                        ? "border-ink bg-ink font-bold text-mist"
+                        : "border-line/70 bg-white/[0.04] text-ink hover:bg-white/[0.09]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Thread Rows */}
+        <ul className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-28 pt-1 md:pb-4">
+          {filtered.length === 0 ? (
+            <li className="px-4 py-12 text-center">
+              <p className="text-sm font-medium text-muted">No conversations match this view.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("inbox");
+                  setUnreadOnly(false);
+                  setQuery("");
+                }}
+                className="mt-3 text-sm font-semibold text-link hover:underline"
+              >
+                Show all chats
+              </button>
+            </li>
+          ) : (
+            filtered.map((t) => {
+              const isSelected = active?.bookingId === t.bookingId;
+              const hasUnread = t.liveUnread > 0;
+              const showDisambig = dupes.has(t.otherName.trim().toLowerCase());
+              const previewBase = t.lastMessage
+                ? showDisambig
+                  ? `${t.title}: ${t.lastMessage}`
+                  : t.lastMessage
+                : t.title;
+              const age = compactTimeAgo(t.lastMessageAt);
+
+              return (
+                <li key={t.bookingId}>
                   <button
                     type="button"
-                    onClick={() => setMobileOpen(false)}
-                    aria-label="Back to chat list"
-                    className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-line text-ink hover:bg-white/10 md:hidden"
+                    onClick={() => {
+                      setSelectedId(t.bookingId);
+                      setMobileOpen(true);
+                    }}
+                    className={`flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl px-2.5 py-2.5 text-left transition ${
+                      isSelected ? "md:bg-white/[0.08]" : "hover:bg-white/[0.05]"
+                    }`}
                   >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="truncate font-extrabold text-ink">{active.title}</h2>
-                      <StatusPill status={active.status} />
-                    </div>
-                    <p className="truncate text-xs text-muted">
-                      {tradeById(active.trade).label} · {areaLabel(active.areaId)}
-                    </p>
-                  </div>
-                </div>
-                <Link
-                  href={`/requests/${active.bookingId}`}
-                  className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 px-3.5 text-xs font-bold text-ink transition hover:border-gold hover:text-gold"
-                >
-                  Job &amp; escrow
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-                </Link>
-              </Card>
+                    <Avatar
+                      name={t.otherName}
+                      size={50}
+                      trade={t.trade}
+                      photoId={t.otherPhotoId}
+                      verified={t.otherVerified}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`truncate text-[15px] ${
+                            hasUnread ? "font-extrabold text-ink" : "font-bold text-ink"
+                          }`}
+                        >
+                          {t.otherName}
+                        </span>
+                        {t.otherVerified && (
+                          <BadgeCheck className="h-3.5 w-3.5 flex-none text-link" aria-hidden />
+                        )}
+                      </div>
 
-              <ChatPanel
-                key={active.bookingId}
-                bookingId={active.bookingId}
-                viewerId={viewer.id}
-                otherName={active.otherName}
-              />
-            </>
-          ) : (
-            <Card className="p-10 text-center text-slate">Select a conversation to read and reply.</Card>
+                      <div className="mt-0.5 flex items-center gap-1 text-sm">
+                        <span
+                          className={`truncate ${
+                            hasUnread ? "font-semibold text-ink" : "text-muted"
+                          }`}
+                        >
+                          {previewBase}
+                        </span>
+                        {age && (
+                          <span className="flex-none whitespace-nowrap text-muted tabular-nums">
+                            · {age}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {hasUnread && (
+                      <span
+                        aria-label={`${t.liveUnread} unread`}
+                        className="h-2.5 w-2.5 flex-none rounded-full bg-gold"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })
           )}
-        </div>
+        </ul>
+      </aside>
+
+      {/* Column 3: Active Threads Conversation Pane */}
+      <div className={`min-h-0 min-w-0 flex-col md:flex md:h-full ${mobileOpen ? "flex" : "hidden md:flex"}`}>
+        {active ? (
+          <ChatPanel
+            key={active.bookingId}
+            bookingId={active.bookingId}
+            viewerId={viewer.id}
+            otherName={active.otherName}
+            variant="threads"
+            subtitle={`${active.title} · ${tradeById(active.trade).label} · ${areaLabel(active.areaId)}`}
+            bookingHref={`/requests/${active.bookingId}`}
+            otherTrade={active.trade}
+            otherPhotoId={active.otherPhotoId}
+            otherVerified={active.otherVerified}
+            onBack={() => setMobileOpen(false)}
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center p-10 text-center text-sm text-muted">
+            Select a conversation to read and reply.
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-export function ChatInbox({ initialThreads }: { initialThreads: ChatThreadSummary[] }) {
+export function ChatInbox({
+  initialThreads,
+  initialBookingId,
+}: {
+  initialThreads: ChatThreadSummary[];
+  initialBookingId?: string;
+}) {
   return (
     <SignedInOnly title="Sign in to open your messages">
-      <InboxView initialThreads={initialThreads} />
+      <InboxView initialThreads={initialThreads} initialBookingId={initialBookingId} />
     </SignedInOnly>
   );
 }
