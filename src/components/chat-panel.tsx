@@ -444,7 +444,7 @@ export function ChatPanel({
 
       {/* Quick Replies Drawer */}
       {quickOpen && !disabled && (
-        <div className="border-t border-line/60 bg-solid px-3.5 py-2.5 sm:px-5">
+        <div className="flex-none border-t border-line/50 bg-mist px-3.5 py-2.5 sm:px-5">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-semibold text-muted">Quick replies</span>
             <button
@@ -466,7 +466,7 @@ export function ChatPanel({
                   setQuickOpen(false);
                   textareaRef.current?.focus();
                 }}
-                className="rounded-full border border-line/80 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-ink transition hover:bg-white/[0.12]"
+                className="rounded-full bg-[#1f1f21] px-3.5 py-2 text-xs font-medium text-ink transition hover:bg-[#2a2a2d]"
               >
                 {reply}
               </button>
@@ -475,15 +475,15 @@ export function ChatPanel({
         </div>
       )}
 
-      {/* Threads Floating Pill Composer */}
+      {/* Threads Message Composer Bar */}
       {disabled ? (
-        <p className="border-t border-line/60 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-slate sm:px-6 sm:text-sm">
+        <p className="flex-none border-t border-line/60 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-slate sm:px-6 sm:text-sm">
           {readOnlyReason ?? "This conversation is closed because the request was declined or cancelled."}
         </p>
       ) : (
         <form
-          className={`flex items-end gap-2 px-3 pt-2.5 sm:px-5 ${
-            isThreads ? "pb-[max(0.85rem,env(safe-area-inset-bottom))]" : "border-t border-line/60 pb-3"
+          className={`flex flex-none items-end gap-2.5 bg-mist px-3 pt-2.5 sm:px-5 ${
+            isThreads ? "pb-[max(0.85rem,env(safe-area-inset-bottom))]" : "border-t border-line/40 pb-3"
           }`}
           onSubmit={(e) => {
             e.preventDefault();
@@ -493,16 +493,18 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => setQuickOpen((v) => !v)}
-            aria-label="Toggle quick replies"
+            aria-label="Quick replies"
             aria-expanded={quickOpen}
-            className={`inline-flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line/80 transition ${
-              quickOpen ? "bg-ink text-mist" : "bg-white/[0.06] text-slate hover:bg-white/[0.12] hover:text-ink"
+            className={`inline-flex h-11 w-11 flex-none items-center justify-center rounded-full transition ${
+              quickOpen
+                ? "bg-ink text-mist"
+                : "bg-[#1f1f21] text-muted hover:bg-[#2a2a2d] hover:text-ink"
             }`}
           >
-            <Plus className={`h-5 w-5 transition-transform ${quickOpen ? "rotate-45" : ""}`} aria-hidden />
+            <Plus className={`h-5 w-5 transition-transform duration-150 ${quickOpen ? "rotate-45" : ""}`} strokeWidth={1.6} aria-hidden />
           </button>
 
-          <div className="flex min-h-11 flex-1 items-center gap-2 rounded-full border border-white/[0.10] bg-white/[0.07] pl-4 pr-1.5 focus-within:border-white/25">
+          <div className="flex min-h-11 flex-1 items-center gap-2 rounded-full bg-[#1f1f21] pl-5 pr-2 transition-colors focus-within:bg-[#262629]">
             <textarea
               ref={textareaRef}
               value={text}
@@ -521,17 +523,18 @@ export function ChatPanel({
               maxLength={MAX}
               placeholder="Message..."
               aria-label="Message"
-              className="max-h-28 w-full resize-none bg-transparent py-2 text-[15px] leading-snug text-ink placeholder:text-muted focus:outline-none"
+              className="max-h-28 w-full resize-none bg-transparent py-2.5 text-[15px] leading-snug text-ink placeholder:text-muted focus:outline-none"
             />
 
-            <button
-              type="submit"
-              disabled={!text.trim()}
-              aria-label="Send message"
-              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-mist transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-muted"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-            </button>
+            {text.trim().length > 0 && (
+              <button
+                type="submit"
+                aria-label="Send message"
+                className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-mist transition hover:bg-white active:scale-95"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
           </div>
         </form>
       )}
