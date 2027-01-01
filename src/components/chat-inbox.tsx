@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
@@ -344,13 +345,21 @@ function InboxView({
                     type="button"
                     aria-selected={selected}
                     onClick={() => setTab(t.id)}
-                    className={`min-h-10 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition md:min-h-9 md:px-3.5 md:text-[13px] ${
+                    className={`relative min-h-10 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition active:scale-95 md:min-h-9 md:px-3.5 md:text-[13px] ${
                       selected
-                        ? "border-ink bg-ink font-bold text-mist"
+                        ? "border-transparent font-bold text-mist"
                         : "border-line/70 bg-white/[0.04] text-ink hover:bg-white/[0.09]"
                     }`}
                   >
-                    {t.label}
+                    {selected && (
+                      <motion.span
+                        layoutId="chat-folder-pill"
+                        transition={{ type: "spring", stiffness: 440, damping: 34 }}
+                        aria-hidden
+                        className="absolute inset-0 rounded-full bg-ink"
+                      />
+                    )}
+                    <span className="relative z-10">{t.label}</span>
                   </button>
                 );
               })}
@@ -376,7 +385,7 @@ function InboxView({
               </button>
             </li>
           ) : (
-            filtered.map((t) => {
+            filtered.map((t, idx) => {
               const isSelected = active?.bookingId === t.bookingId;
               const hasUnread = t.liveUnread > 0;
               const showDisambig = dupes.has(t.otherName.trim().toLowerCase());
@@ -388,9 +397,15 @@ function InboxView({
               const age = compactTimeAgo(t.lastMessageAt);
 
               return (
-                <li key={t.bookingId}>
-                  <button
+                <motion.li
+                  key={t.bookingId}
+                  initial={idx < 10 ? { opacity: 0, y: 8 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.24, delay: Math.min(idx, 8) * 0.025, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.985 }}
                     onClick={() => {
                       setSelectedId(t.bookingId);
                       setMobileOpen(true);
@@ -442,8 +457,8 @@ function InboxView({
                         className="h-2.5 w-2.5 flex-none rounded-full bg-gold"
                       />
                     )}
-                  </button>
-                </li>
+                  </motion.button>
+                </motion.li>
               );
             })
           )}

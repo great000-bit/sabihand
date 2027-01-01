@@ -3,13 +3,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
 import { Briefcase, Compass, Home, MessageSquare, Newspaper, Plus, Send, User } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { useStore } from "@/lib/store";
 import { useUnread } from "@/lib/unread";
 import { UnreadPill } from "./chat-panel";
 import { adminSignOut } from "@/server/admin-auth/actions";
+
+const PILL_SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.8 };
 
 /** The wordmark. On a dark page it switches to the light-on-midnight version by itself. */
 export function Logo({ dark = false, width = 150 }: { dark?: boolean; width?: number }) {
@@ -110,53 +113,94 @@ function Avatar({ name, image }: { name: string; image?: string }) {
 function AccountMenu({ guestView = false }: { guestView?: boolean }) {
   const { viewer, me } = useStore();
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   if (!viewer || guestView) {
     return (
       <div className="flex items-center gap-2">
-        <a href="/auth/sign-in" className="hidden min-h-10 items-center whitespace-nowrap rounded-full px-4 text-[13px] font-extrabold uppercase tracking-wide text-ink hover:bg-white/10 sm:inline-flex">
+        <a href="/auth/sign-in" className="hidden min-h-10 items-center whitespace-nowrap rounded-full px-4 text-[13px] font-extrabold uppercase tracking-wide text-ink transition hover:bg-white/10 active:scale-95 sm:inline-flex">
           Sign in
         </a>
-        <a href="/auth/sign-up" className="inline-flex min-h-10 items-center whitespace-nowrap rounded-full bg-gold px-4 text-[13px] font-extrabold uppercase tracking-wide text-midnight transition hover:brightness-110 sm:px-5">
+        <motion.a
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.96 }}
+          href="/auth/sign-up"
+          className="inline-flex min-h-10 items-center whitespace-nowrap rounded-full bg-gold px-4 text-[13px] font-extrabold uppercase tracking-wide text-midnight transition hover:brightness-110 sm:px-5"
+        >
           Get started
-        </a>
+        </motion.a>
       </div>
     );
   }
   return (
-    <div className="relative">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" aria-label={`Account menu for ${viewer.name}`} className="flex min-h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] py-0.5 pl-0.5 pr-3 transition hover:border-white/30 hover:bg-white/[0.08]">
+    <div className="relative" ref={menuRef}>
+      <motion.button
+        whileTap={{ scale: 0.94 }}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`Account menu for ${viewer.name}`}
+        className="flex min-h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] py-0.5 pl-0.5 pr-3 transition hover:border-white/30 hover:bg-white/[0.08]"
+      >
         <Avatar name={viewer.name} image={viewer.image} />
         <span className="hidden max-w-28 truncate text-sm font-bold lg:inline">{viewer.name}</span>
-        <span aria-hidden className="text-xs text-muted">▾</span>
-      </button>
-      {open && (
-        <div role="menu" className="absolute right-0 top-12 z-40 w-64 rounded-2xl border border-line bg-solid p-2 shadow-xl" onMouseLeave={() => setOpen(false)}>
-          <div className="border-b border-line px-3 py-2">
-            <p className="truncate font-bold">{viewer.name}</p>
-            <p className="truncate text-sm text-muted">{viewer.email}</p>
-          </div>
-          <Link role="menuitem" href="/account" onClick={() => setOpen(false)} className="mt-1 block rounded-xl px-3 py-2 text-sm font-bold hover:bg-white/5">Account overview</Link>
-          <Link role="menuitem" href="/feeds" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold hover:bg-white/5">Feeds</Link>
-          <Link role="menuitem" href="/chat" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold hover:bg-white/5">Chat</Link>
-          <Link role="menuitem" href="/jobs" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold hover:bg-white/5">Jobs</Link>
-          {me ? (
-            <Link role="menuitem" href={`/artisans/${me.id}`} onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold hover:bg-white/5">Public artisan profile</Link>
-          ) : (
-            <Link role="menuitem" href="/artisan/join" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold text-gold hover:bg-white/5">Offer your services</Link>
-          )}
-          <button
-            role="menuitem"
-            onClick={async () => {
-              await Promise.allSettled([authClient.signOut(), viewer.isAdmin ? adminSignOut() : Promise.resolve()]);
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-              window.location.href = "/";
-            }}
-            className="mt-1 w-full rounded-xl px-3 py-2 text-left text-sm font-bold text-alert hover:bg-alert-soft"
+        <motion.span aria-hidden animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }} className="text-xs text-muted">
+          ▾
+        </motion.span>
+      </motion.button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            initial={{ opacity: 0, y: -8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute right-0 top-12 z-40 w-64 origin-top-right rounded-2xl border border-white/[0.11] bg-[#141416]/98 p-2 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.9)] backdrop-blur-2xl"
           >
-            Sign out
-          </button>
-        </div>
-      )}
+            <div className="border-b border-line px-3 py-2">
+              <p className="truncate font-bold">{viewer.name}</p>
+              <p className="truncate text-sm text-muted">{viewer.email}</p>
+            </div>
+            <Link role="menuitem" href="/account" onClick={() => setOpen(false)} className="mt-1 block rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-white/5">Account overview</Link>
+            <Link role="menuitem" href="/feeds" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-white/5">Feeds</Link>
+            <Link role="menuitem" href="/chat" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-white/5">Chat</Link>
+            <Link role="menuitem" href="/jobs" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-white/5">Jobs</Link>
+            {me ? (
+              <Link role="menuitem" href={`/artisans/${me.id}`} onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-white/5">Public artisan profile</Link>
+            ) : (
+              <Link role="menuitem" href="/artisan/join" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-bold text-gold transition hover:bg-white/5">Offer your services</Link>
+            )}
+            <button
+              role="menuitem"
+              onClick={async () => {
+                await Promise.allSettled([authClient.signOut(), viewer.isAdmin ? adminSignOut() : Promise.resolve()]);
+                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                window.location.href = "/";
+              }}
+              className="mt-1 w-full rounded-xl px-3 py-2 text-left text-sm font-bold text-alert transition hover:bg-alert-soft"
+            >
+              Sign out
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -167,19 +211,30 @@ export function Header() {
   const items = useDesktopNav();
   const { viewer } = useStore();
   const unread = useUnread();
+  const [scrolled, setScrolled] = useState(false);
+  const { scrollY } = useScroll();
+
+  useMotionValueEvent(scrollY, "change", (latest) => {
+    const next = latest > 12;
+    if (next !== scrolled) setScrolled(next);
+  });
 
   const active = (href: string) => path === href || path.startsWith(href + "/");
 
   if (bare(path)) return null;
 
+  const pillSurface = scrolled
+    ? "border-white/[0.15] bg-[#141416]/98 shadow-[0_18px_48px_-6px_rgba(0,0,0,0.96)]"
+    : "border-white/[0.11] bg-[#141416]/92 shadow-[0_14px_38px_-10px_rgba(0,0,0,0.88)]";
+
   if (legal(path)) {
     return (
       <header className="pointer-events-none sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-        <div className="pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/[0.11] bg-[#141416]/95 py-2 pl-5 pr-2 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+        <div className={`pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border py-2 pl-5 pr-2 backdrop-blur-2xl transition-colors duration-200 ${pillSurface}`}>
           <Link href="/" aria-label="Sabihand home"><Logo width={132} /></Link>
           <button
             onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
-            className="flex h-10 items-center gap-1.5 rounded-full border border-white/15 px-4 text-sm font-bold text-slate hover:text-white"
+            className="flex h-10 items-center gap-1.5 rounded-full border border-white/15 px-4 text-sm font-bold text-slate transition hover:text-white active:scale-95"
           >
             <span aria-hidden>←</span> Back
           </button>
@@ -194,8 +249,8 @@ export function Header() {
     <>
       {!isThreadsChat && (
         <header className="pointer-events-none sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-          <div className="pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border border-white/[0.11] bg-[#141416]/95 py-2 pl-4 pr-2 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl sm:pl-5">
-            <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0">
+          <div className={`pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border py-2 pl-4 pr-2 backdrop-blur-2xl transition-all duration-200 sm:pl-5 ${pillSurface}`}>
+            <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0 transition active:scale-95">
               <Logo width={132} />
             </Link>
 
@@ -210,11 +265,23 @@ export function Header() {
                       key={i.href}
                       href={i.href}
                       aria-current={on ? "page" : undefined}
-                      className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "bg-white text-[#141519] shadow-sm" : "text-slate hover:text-white"}`}
+                      className={`relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "text-[#141519]" : "text-slate hover:text-white"}`}
                     >
-                      <NavIcon icon={i.icon} className="h-4 w-4" />
-                      <span>{i.label}</span>
-                      {count > 0 && <UnreadPill n={count} />}
+                      {on && (
+                        <motion.span
+                          layoutId="desktop-nav-pill"
+                          transition={PILL_SPRING}
+                          aria-hidden
+                          className="absolute inset-0 rounded-full bg-white shadow-sm"
+                        />
+                      )}
+                      <NavIcon icon={i.icon} className="relative z-10 h-4 w-4" />
+                      <span className="relative z-10">{i.label}</span>
+                      {count > 0 && (
+                        <span className="relative z-10">
+                          <UnreadPill n={count} />
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -231,19 +298,20 @@ export function Header() {
       {viewer && !authRoute(path) && (
         <nav
           aria-label="Mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden [[data-chat-thread=open]_&]:hidden"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden [[data-chat-thread=open]_&]:hidden"
         >
-          <ul className="mx-auto grid h-[62px] max-w-[390px] grid-cols-5 items-center gap-0.5 rounded-full border border-white/[0.11] bg-[#141416]/95 p-1.5 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
+          <ul className="pointer-events-auto mx-auto grid h-[62px] max-w-[390px] grid-cols-5 items-center gap-0.5 rounded-full border border-white/[0.11] bg-[#141416]/95 p-1.5 shadow-[0_16px_44px_-8px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
             <li className="h-full">
               <Link
                 href="/feeds"
                 aria-label="Feeds"
                 aria-current={active("/feeds") ? "page" : undefined}
-                className={`flex h-full w-full items-center justify-center rounded-full transition ${
-                  active("/feeds") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
-                }`}
+                className="relative flex h-full w-full items-center justify-center rounded-full text-ink transition active:scale-90"
               >
-                <Home className="h-[23px] w-[23px]" strokeWidth={active("/feeds") ? 2.4 : 1.9} aria-hidden />
+                {active("/feeds") && (
+                  <motion.span layoutId="mobile-dock-pill" transition={PILL_SPRING} aria-hidden className="absolute inset-0 rounded-full bg-white/[0.13]" />
+                )}
+                <Home className={`relative z-10 h-[23px] w-[23px] ${active("/feeds") ? "text-ink" : "text-ink/80"}`} strokeWidth={active("/feeds") ? 2.4 : 1.9} aria-hidden />
               </Link>
             </li>
 
@@ -252,19 +320,29 @@ export function Header() {
                 href="/chat"
                 aria-label="Messages"
                 aria-current={active("/chat") ? "page" : undefined}
-                className={`relative flex h-full w-full items-center justify-center rounded-full transition ${
-                  active("/chat") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
-                }`}
+                className="relative flex h-full w-full items-center justify-center rounded-full text-ink transition active:scale-90"
               >
-                <ThreadsSendIcon active={active("/chat")} />
-                {unread.total > 0 && (
-                  <span
-                    aria-label={`${unread.total} unread messages`}
-                    className="absolute right-3 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight tabular-nums"
-                  >
-                    {unread.total > 9 ? "9+" : unread.total}
-                  </span>
+                {active("/chat") && (
+                  <motion.span layoutId="mobile-dock-pill" transition={PILL_SPRING} aria-hidden className="absolute inset-0 rounded-full bg-white/[0.13]" />
                 )}
+                <span className="relative z-10">
+                  <ThreadsSendIcon active={active("/chat")} />
+                </span>
+                <AnimatePresence>
+                  {unread.total > 0 && (
+                    <motion.span
+                      key={unread.total}
+                      initial={{ scale: 0.5, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.5, opacity: 0 }}
+                      transition={PILL_SPRING}
+                      aria-label={`${unread.total} unread messages`}
+                      className="absolute right-3 top-1.5 z-20 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-extrabold leading-none text-midnight tabular-nums"
+                    >
+                      {unread.total > 9 ? "9+" : unread.total}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
               </Link>
             </li>
 
@@ -272,7 +350,7 @@ export function Header() {
               <Link
                 href="/feeds?compose=1"
                 aria-label="Create a post"
-                className="flex h-full w-full items-center justify-center rounded-full text-ink transition hover:bg-white/[0.06] active:scale-95"
+                className="flex h-full w-full items-center justify-center rounded-full text-ink transition hover:bg-white/[0.06] active:scale-90"
               >
                 <Plus className="h-[25px] w-[25px]" strokeWidth={2.2} aria-hidden />
               </Link>
@@ -283,11 +361,12 @@ export function Header() {
                 href="/jobs"
                 aria-label="Jobs"
                 aria-current={active("/jobs") ? "page" : undefined}
-                className={`flex h-full w-full items-center justify-center rounded-full transition ${
-                  active("/jobs") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
-                }`}
+                className="relative flex h-full w-full items-center justify-center rounded-full text-ink transition active:scale-90"
               >
-                <Briefcase className="h-[22px] w-[22px]" strokeWidth={active("/jobs") ? 2.4 : 1.9} aria-hidden />
+                {active("/jobs") && (
+                  <motion.span layoutId="mobile-dock-pill" transition={PILL_SPRING} aria-hidden className="absolute inset-0 rounded-full bg-white/[0.13]" />
+                )}
+                <Briefcase className={`relative z-10 h-[22px] w-[22px] ${active("/jobs") ? "text-ink" : "text-ink/80"}`} strokeWidth={active("/jobs") ? 2.4 : 1.9} aria-hidden />
               </Link>
             </li>
 
@@ -296,11 +375,12 @@ export function Header() {
                 href="/account"
                 aria-label="Account"
                 aria-current={active("/account") ? "page" : undefined}
-                className={`flex h-full w-full items-center justify-center rounded-full transition ${
-                  active("/account") ? "bg-white/[0.13] text-ink" : "text-ink/85 hover:bg-white/[0.06]"
-                }`}
+                className="relative flex h-full w-full items-center justify-center rounded-full text-ink transition active:scale-90"
               >
-                <User className="h-[23px] w-[23px]" strokeWidth={active("/account") ? 2.4 : 1.9} aria-hidden />
+                {active("/account") && (
+                  <motion.span layoutId="mobile-dock-pill" transition={PILL_SPRING} aria-hidden className="absolute inset-0 rounded-full bg-white/[0.13]" />
+                )}
+                <User className={`relative z-10 h-[23px] w-[23px] ${active("/account") ? "text-ink" : "text-ink/80"}`} strokeWidth={active("/account") ? 2.4 : 1.9} aria-hidden />
               </Link>
             </li>
           </ul>

@@ -1,5 +1,7 @@
 "use client";
 
+import AOS from "aos";
+import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -178,6 +180,13 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
   const remaining = Math.max(0, filtered.length - visiblePosts.length);
   const activeStory = activeStoryIndex !== null ? storyPosts[activeStoryIndex] ?? null : null;
   const firstName = (me ? me.name : viewer?.name ?? "there").split(/\s+/)[0] || "there";
+
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const timer = window.setTimeout(() => AOS.refresh(), 80);
+    return () => window.clearTimeout(timer);
+  }, [visibleCount, roleFilter, tradeFilter, query]);
 
   function resetPagination() {
     setVisibleCount(PAGE_SIZE);
@@ -454,8 +463,16 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
         {/* Facebook-style What's on your mind? Composer */}
         {viewer ? (
           <section aria-label="Create a post" className="rounded-2xl border border-line bg-solid p-3.5 sm:p-4">
-            {!composerOpen ? (
-              <div className="space-y-3">
+            <AnimatePresence mode="wait" initial={false}>
+              {!composerOpen ? (
+                <motion.div
+                  key="composer-collapsed"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="space-y-3"
+                >
                 <div className="flex items-center gap-2.5">
                   <Avatar
                     name={me ? me.name : viewer.name}
@@ -508,10 +525,18 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     <span>{me ? "Find jobs" : "Post job"}</span>
                   </Link>
                 </div>
-              </div>
-            ) : (
-              <form onSubmit={handlePublish} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-line/70 pb-3">
+                </motion.div>
+              ) : (
+                <motion.form
+                  key="composer-expanded"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  onSubmit={handlePublish}
+                  className="space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-line/70 pb-3">
                   <h2 className="text-base font-extrabold text-ink">Create post</h2>
                   <button
                     type="button"
@@ -645,12 +670,13 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                 <button
                   type="submit"
                   disabled={posting || uploading || !body.trim()}
-                  className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-trust px-5 text-sm font-bold text-white transition hover:bg-[#1c43b8] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-trust px-5 text-sm font-bold text-white transition hover:bg-[#1c43b8] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {posting ? "Posting..." : "Post"}
                 </button>
-              </form>
-            )}
+                </motion.form>
+              )}
+            </AnimatePresence>
           </section>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-solid px-4 py-3.5 sm:px-5">
@@ -694,9 +720,12 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
             )}
 
             {storyPosts.map((story, idx) => (
-              <button
+              <motion.button
                 key={`story-${story.id}`}
                 type="button"
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                 onClick={() => setActiveStoryIndex(idx)}
                 className="group relative h-[184px] w-[108px] flex-none overflow-hidden rounded-2xl border border-line bg-black text-left transition hover:border-white/35 sm:h-[198px] sm:w-[116px]"
               >
@@ -727,7 +756,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     </p>
                   )}
                 </div>
-              </button>
+              </motion.button>
             ))}
           </section>
         )}
@@ -779,11 +808,19 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     setRoleFilter(id);
                     resetPagination();
                   }}
-                  className={`flex-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:flex-none ${
-                    roleFilter === id ? "bg-trust text-white" : "text-slate hover:text-ink"
+                  className={`relative flex-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition active:scale-95 sm:flex-none ${
+                    roleFilter === id ? "text-white" : "text-slate hover:text-ink"
                   }`}
                 >
-                  {label}
+                  {roleFilter === id && (
+                    <motion.span
+                      layoutId="feed-role-pill"
+                      transition={{ type: "spring", stiffness: 440, damping: 34 }}
+                      aria-hidden
+                      className="absolute inset-0 rounded-full bg-trust"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
                 </button>
               ))}
             </div>
@@ -832,7 +869,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
           </div>
         ) : (
           <div className="space-y-4">
-            {visiblePosts.map((p) => {
+            {visiblePosts.map((p, idx) => {
               const showComments = Boolean(openComments[p.id]);
               const isExpanded = Boolean(expandedText[p.id]);
               const { preview, truncated } = truncateAtWord(p.body, COLLAPSE_AT);
@@ -845,7 +882,11 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
               ].filter(Boolean);
 
               return (
-                <article key={p.id} className="overflow-hidden rounded-2xl border border-line bg-solid">
+                <article
+                  key={p.id}
+                  {...(idx >= 3 ? { "data-aos": "fade-up", "data-aos-offset": "36", "data-aos-duration": "520" } : {})}
+                  className="overflow-hidden rounded-2xl border border-line bg-solid transition-colors duration-200 hover:border-white/20"
+                >
                   {/* Facebook Post Header */}
                   <div className="flex items-start justify-between gap-3 px-4 pt-3.5 sm:px-4">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -971,30 +1012,38 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
 
                   {/* Facebook Action Bar */}
                   <div className="mx-3 grid grid-cols-4 border-t border-line/70 py-1">
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.88 }}
                       onClick={() => void handleLike(p.id)}
                       className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${
                         p.likedByMe ? "text-link" : "text-slate hover:bg-white/[0.06] hover:text-ink"
                       }`}
                     >
-                      <ThumbsUp className={`h-4 w-4 ${p.likedByMe ? "fill-link text-link" : ""}`} aria-hidden />
+                      <motion.span
+                        animate={p.likedByMe ? { scale: [1, 1.32, 1], rotate: [0, -12, 0] } : { scale: 1, rotate: 0 }}
+                        transition={{ duration: 0.28 }}
+                        className="inline-flex"
+                      >
+                        <ThumbsUp className={`h-4 w-4 ${p.likedByMe ? "fill-link text-link" : ""}`} aria-hidden />
+                      </motion.span>
                       <span>Like</span>
-                    </button>
+                    </motion.button>
 
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.92 }}
                       onClick={() => focusCommentBox(p.id)}
                       className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
                     >
                       <MessageCircle className="h-4 w-4" aria-hidden />
                       <span>Comment</span>
-                    </button>
+                    </motion.button>
 
                     {p.artisanId && p.artisanId !== me?.id ? (
                       <Link
                         href={`/artisans/${p.artisanId}#request`}
-                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-gold"
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-gold active:scale-95"
                       >
                         <Briefcase className="h-4 w-4" aria-hidden />
                         <span>Quote</span>
@@ -1002,15 +1051,16 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                     ) : (
                       <Link
                         href="/jobs"
-                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink active:scale-95"
                       >
                         <Briefcase className="h-4 w-4" aria-hidden />
                         <span>Jobs</span>
                       </Link>
                     )}
 
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.9 }}
                       onClick={() => void handleShare(p)}
                       className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold text-slate transition hover:bg-white/[0.06] hover:text-ink"
                     >
@@ -1025,27 +1075,40 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                           <span>Share</span>
                         </>
                       )}
-                    </button>
+                    </motion.button>
                   </div>
 
                   {/* Facebook Comment Thread & Inline Reply Input */}
-                  {(showComments || p.comments.length > 0) && (
-                    <div className="space-y-3 border-t border-line/60 px-4 py-3">
-                      {!showComments && p.comments.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: true }))}
-                          className="text-xs font-bold text-slate hover:text-ink hover:underline"
-                        >
-                          View more comments ({p.comments.length - 1})
-                        </button>
-                      )}
+                  <AnimatePresence initial={false}>
+                    {(showComments || p.comments.length > 0) && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                        className="space-y-3 overflow-hidden border-t border-line/60 px-4 py-3"
+                      >
+                        {!showComments && p.comments.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setOpenComments((prev) => ({ ...prev, [p.id]: true }))}
+                            className="text-xs font-bold text-slate hover:text-ink hover:underline"
+                          >
+                            View more comments ({p.comments.length - 1})
+                          </button>
+                        )}
 
-                      {p.comments.length > 0 && (
-                        <ul className="space-y-2.5">
-                          {(showComments ? p.comments : p.comments.slice(-1)).map((c) => (
-                            <li key={c.id} className="flex items-start gap-2">
-                              <Avatar name={c.authorName} size={30} />
+                        {p.comments.length > 0 && (
+                          <ul className="space-y-2.5">
+                            {(showComments ? p.comments : p.comments.slice(-1)).map((c) => (
+                              <motion.li
+                                key={c.id}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.18 }}
+                                className="flex items-start gap-2"
+                              >
+                                <Avatar name={c.authorName} size={30} />
                               <div className="min-w-0 flex-1">
                                 <div className="inline-block max-w-full rounded-2xl bg-white/[0.07] px-3.5 py-2 text-[13px]">
                                   {c.artisanId ? (
@@ -1066,7 +1129,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                                   )}
                                 </div>
                               </div>
-                            </li>
+                            </motion.li>
                           ))}
                         </ul>
                       )}
@@ -1111,8 +1174,9 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                           <ErrorNote message={commentError[p.id] ?? null} />
                         </form>
                       )}
-                    </div>
-                  )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </article>
               );
             })}
@@ -1216,18 +1280,29 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
       </aside>
 
       {/* Facebook Story Viewer Lightbox */}
-      {activeStory && activeStory.imageId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Work showcase by ${activeStory.authorName}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 backdrop-blur-md sm:p-6"
-          onClick={() => setActiveStoryIndex(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-line bg-solid shadow-2xl"
+      <AnimatePresence>
+        {activeStory && activeStory.imageId && (
+          <motion.div
+            key="story-lightbox-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Work showcase by ${activeStory.authorName}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 backdrop-blur-md sm:p-6"
+            onClick={() => setActiveStoryIndex(null)}
           >
+            <motion.div
+              key="story-lightbox-card"
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: "spring", stiffness: 380, damping: 32 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-line bg-solid shadow-2xl"
+            >
             {/* Top Story Progress Bar & Author */}
             <div className="absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/80 via-black/40 to-transparent p-3.5">
               <div className="mb-2.5 flex gap-1">
@@ -1267,13 +1342,19 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
 
             {/* Image */}
             <div className="relative bg-black">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imageSrc(activeStory.imageId)}
-                alt={activeStory.authorName}
-                referrerPolicy="no-referrer"
-                className="aspect-[4/5] max-h-[64vh] w-full object-cover"
-              />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.img
+                  key={activeStory.id}
+                  src={imageSrc(activeStory.imageId)}
+                  alt={activeStory.authorName}
+                  referrerPolicy="no-referrer"
+                  initial={{ opacity: 0.3, scale: 1.02 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0.3, scale: 0.98 }}
+                  transition={{ duration: 0.22 }}
+                  className="aspect-[4/5] max-h-[64vh] w-full object-cover"
+                />
+              </AnimatePresence>
               {activeStoryIndex !== null && activeStoryIndex > 0 && (
                 <button
                   type="button"
@@ -1324,9 +1405,10 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                 )}
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
