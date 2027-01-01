@@ -4,7 +4,7 @@ import AOS from "aos";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BadgeCheck,
@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Newspaper,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Share2,
@@ -30,6 +31,7 @@ import {
 } from "lucide-react";
 import { areaLabel, STATES, areasInState, tradeById, TRADES } from "@/lib/catalog";
 import { containsContactInfo } from "@/lib/contact-guard";
+import { FEEDS_REFRESH_EVENT, nextFeedSeed, rankFeedPosts, type FeedSortMode } from "@/lib/feed-rank";
 import { imageSrc } from "@/lib/image-src";
 import { uploadPhoto } from "@/lib/resize-image";
 import { useStore } from "@/lib/store";
@@ -65,16 +67,38 @@ function truncateAtWord(text: string, limit: number): { preview: string; truncat
   return { preview: clean.trimEnd(), truncated: true };
 }
 
-export function FeedsClient({ initialPosts, initialCompose = false }: { initialPosts: FeedPost[]; initialCompose?: boolean }) {
+export function FeedsClient({
+  initialPosts,
+  initialSeed = 1,
+  initialCompose = false,
+}: {
+  initialPosts: FeedPost[];
+  initialSeed?: number;
+  initialCompose?: boolean;
+}) {
   const { viewer, me, config, state } = useStore();
   const unread = useUnread();
   const router = useRouter();
 
   const [posts, setPosts] = useState<FeedPost[]>(initialPosts);
+  const [sortMode, setSortMode] = useState<FeedSortMode>("for-you");
+  const [feedSeed, setFeedSeed] = useState<number>(initialSeed);
+  const [refreshing, setRefreshing] = useState(false);
+  const [shuffleSeq, setShuffleSeq] = useState(0);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<"all" | "artisan" | "customer">("all");
   const [tradeFilter, setTradeFilter] = useState<Trade | "">("");
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const rawPoolRef = useRef<FeedPost[]>(initialPosts);
+  const seenTopRef = useRef<Set<string>>(new Set());
+  const refreshingRef = useRef(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const postsRef = useRef<FeedPost[]>(posts);
+  useEffect(() => {
+    postsRef.current = posts;
+  }, [posts]);
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(initialCompose);
@@ -111,12 +135,117 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  // Sync fresh server posts after router.refresh()
+  // Sync fresh server posts after router.refresh() while keeping the user's sort mode
   const [prevInitial, setPrevInitial] = useState(initialPosts);
   if (initialPosts !== prevInitial) {
     setPrevInitial(initialPosts);
-    setPosts(initialPosts);
+    setPosts(rankFeedPosts(initialPosts, { seed: feedSeed, mode: sortMode }));
   }
+
+  useEffect(() => {
+    rawPoolRef.current = initialPosts;
+  }, [initialPosts]);
+
+  const showRefreshNotice = useCallback((text: string) => {
+    setRefreshNotice(text);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setRefreshNotice(null), 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const triggerRefresh = useCallback(
+    async (opts?: { mode?: FeedSortMode; scrollToTop?: boolean; announce?: boolean }) => {
+      if (refreshingRef.current) return;
+      const nextMode = opts?.mode ?? sortMode;
+      const shouldScroll = opts?.scrollToTop ?? true;
+      const shouldAnnounce = opts?.announce ?? true;
+
+      refreshingRef.current = true;
+      setRefreshing(true);
+      setSortMode(nextMode);
+
+      if (shouldScroll) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      // Track the top posts from the current view so the next shuffle surfaces genuinely fresh items
+      if (nextMode === "for-you") {
+        const currentTop = postsRef.current.slice(0, 12).map((p) => p.id);
+        const nextSeen = new Set(seenTopRef.current);
+        for (const id of currentTop) nextSeen.add(id);
+        // Once most of the pool has rotated through, reset seen tracking so every post stays alive
+        if (nextSeen.size >= Math.max(12, Math.floor(rawPoolRef.current.length * 0.65))) {
+          seenTopRef.current = new Set(currentTop);
+        } else {
+          seenTopRef.current = nextSeen;
+        }
+      }
+
+      const freshSeed = nextFeedSeed();
+      setFeedSeed(freshSeed);
+
+      let pool = rawPoolRef.current;
+      try {
+        const res = await fetch(`/api/feeds?mode=${encodeURIComponent(nextMode)}&seed=${freshSeed}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { posts?: FeedPost[] };
+          if (Array.isArray(data.posts) && data.posts.length > 0) {
+            pool = data.posts;
+            rawPoolRef.current = data.posts;
+          }
+        }
+      } catch {
+        /* fallback gracefully to reshuffling the loaded feed pool */
+      }
+
+      // Guarantee a crisp visual spin even when response is near-instant
+      await new Promise((r) => window.setTimeout(r, 220));
+
+      const ranked = rankFeedPosts(pool, {
+        seed: freshSeed,
+        mode: nextMode,
+        seenIds: nextMode === "for-you" ? seenTopRef.current : undefined,
+      });
+
+      setPosts(ranked);
+      setVisibleCount(PAGE_SIZE);
+      setShuffleSeq((n) => n + 1);
+      setRefreshing(false);
+      refreshingRef.current = false;
+
+      if (shouldAnnounce) {
+        const msg =
+          nextMode === "latest"
+            ? "Showing latest posts"
+            : nextMode === "top"
+              ? "Showing top posts"
+              : "Feed refreshed · Fresh mix";
+        showRefreshNotice(msg);
+      }
+
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced) {
+        window.setTimeout(() => AOS.refresh(), 90);
+      }
+    },
+    [sortMode, showRefreshNotice],
+  );
+
+  // Listen for taps on the Feeds nav item / logo while already on /feeds
+  useEffect(() => {
+    const onRefresh = () => {
+      void triggerRefresh({ mode: sortMode, scrollToTop: true, announce: true });
+    };
+    window.addEventListener(FEEDS_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(FEEDS_REFRESH_EVENT, onRefresh);
+  }, [sortMode, triggerRefresh]);
 
   const areas = stateId ? areasInState(stateId) : [];
 
@@ -186,7 +315,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
     if (reduced) return;
     const timer = window.setTimeout(() => AOS.refresh(), 80);
     return () => window.clearTimeout(timer);
-  }, [visibleCount, roleFilter, tradeFilter, query]);
+  }, [visibleCount, roleFilter, tradeFilter, query, shuffleSeq]);
 
   function resetPagination() {
     setVisibleCount(PAGE_SIZE);
@@ -241,6 +370,8 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
     setBody("");
     setImageId(null);
     setComposerOpen(false);
+    showRefreshNotice("Post published");
+    await triggerRefresh({ mode: "latest", scrollToTop: true, announce: false });
     router.refresh();
   }
 
@@ -827,34 +958,105 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
           </div>
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-            <select
-              aria-label="Filter by trade"
-              value={tradeFilter}
-              onChange={(e) => {
-                setTradeFilter(e.target.value as Trade | "");
-                resetPagination();
-              }}
-              className="min-h-9 flex-1 rounded-xl border border-line bg-black/30 px-3 text-xs font-semibold text-ink lg:hidden"
-            >
-              <option value="">All trades</option>
-              {TRADES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="tablist" aria-label="Feed ranking" className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5">
+                {(
+                  [
+                    ["for-you", "For you"],
+                    ["latest", "Latest"],
+                    ["top", "Top"],
+                  ] as const
+                ).map(([id, label]) => {
+                  const activeMode = sortMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeMode}
+                      onClick={() => void triggerRefresh({ mode: id, scrollToTop: false, announce: true })}
+                      className={`relative whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition active:scale-95 ${
+                        activeMode ? "text-midnight" : "text-slate hover:text-ink"
+                      }`}
+                    >
+                      {activeMode && (
+                        <motion.span
+                          layoutId="feed-sort-pill"
+                          transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                          aria-hidden
+                          className="absolute inset-0 rounded-full bg-gold"
+                        />
+                      )}
+                      <span className="relative z-10">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <span className="tabular-nums">
-              {filtered.length === posts.length ? `${posts.length} posts` : `${filtered.length} matching posts`}
-            </span>
+              <select
+                aria-label="Filter by trade"
+                value={tradeFilter}
+                onChange={(e) => {
+                  setTradeFilter(e.target.value as Trade | "");
+                  resetPagination();
+                }}
+                className="min-h-8 rounded-xl border border-line bg-black/30 px-2.5 text-xs font-semibold text-ink lg:hidden"
+              >
+                <option value="">All trades</option>
+                {TRADES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-            {(tradeFilter || roleFilter !== "all" || query) && (
-              <button type="button" onClick={clearAllFilters} className="font-bold text-link hover:underline">
-                Clear filters
-              </button>
-            )}
+            <div className="flex items-center gap-2.5">
+              <span className="tabular-nums">
+                {filtered.length === posts.length ? `${posts.length} posts` : `${filtered.length} matching`}
+              </span>
+
+              {(tradeFilter || roleFilter !== "all" || query) && (
+                <button type="button" onClick={clearAllFilters} className="font-bold text-link hover:underline">
+                  Clear
+                </button>
+              )}
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                disabled={refreshing}
+                onClick={() => void triggerRefresh({ mode: sortMode, scrollToTop: false, announce: true })}
+                aria-label="Refresh feed"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3 text-[11px] font-bold text-ink transition hover:border-white/25 hover:bg-white/[0.1] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-gold ${refreshing ? "animate-spin" : ""}`} aria-hidden />
+                <span>{refreshing ? "Refreshing" : "Refresh"}</span>
+              </motion.button>
+            </div>
           </div>
         </div>
+
+        {/* Floating Live Refresh Toast */}
+        <AnimatePresence>
+          {refreshNotice && (
+            <motion.div
+              key={refreshNotice}
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, y: -14, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.94 }}
+              transition={{ type: "spring", stiffness: 460, damping: 32 }}
+              className="pointer-events-none fixed left-1/2 top-[76px] z-30 -translate-x-1/2 rounded-full border border-white/[0.14] bg-[#141416]/95 px-4 py-1.5 text-xs font-bold text-ink shadow-[0_14px_34px_-6px_rgba(0,0,0,0.92)] backdrop-blur-2xl"
+            >
+              <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
+                {refreshNotice}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Feed Stream */}
         {!config.dataAvailable && posts.length === 0 ? (
@@ -868,7 +1070,13 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
             <p className="mt-1 text-sm text-slate">Try another search term or switch back to all trades.</p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <motion.div
+            key={`${sortMode}-${shuffleSeq}`}
+            initial={shuffleSeq > 0 ? { opacity: 0.68, y: 10 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className={`space-y-4 transition-opacity duration-200 ${refreshing ? "opacity-65" : "opacity-100"}`}
+          >
             {visiblePosts.map((p, idx) => {
               const showComments = Boolean(openComments[p.id]);
               const isExpanded = Boolean(expandedText[p.id]);
@@ -1193,7 +1401,7 @@ export function FeedsClient({ initialPosts, initialCompose = false }: { initialP
                 </Button>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
       </div>
 

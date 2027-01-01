@@ -9,6 +9,7 @@ import { Briefcase, Compass, Home, MessageSquare, Newspaper, Plus, Send, User } 
 import { authClient } from "@/lib/auth/client";
 import { useStore } from "@/lib/store";
 import { useUnread } from "@/lib/unread";
+import { FEEDS_REFRESH_EVENT } from "@/lib/feed-rank";
 import { UnreadPill } from "./chat-panel";
 import { adminSignOut } from "@/server/admin-auth/actions";
 
@@ -220,6 +221,12 @@ export function Header() {
   });
 
   const active = (href: string) => path === href || path.startsWith(href + "/");
+  const handleFeedsTap = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (path === "/feeds") {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent(FEEDS_REFRESH_EVENT));
+    }
+  };
 
   if (bare(path)) return null;
 
@@ -250,7 +257,12 @@ export function Header() {
       {!isThreadsChat && (
         <header className="pointer-events-none sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
           <div className={`pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border py-2 pl-4 pr-2 backdrop-blur-2xl transition-all duration-200 sm:pl-5 ${pillSurface}`}>
-            <Link href={viewer ? "/feeds" : "/"} aria-label="Sabihand home" className="flex-none shrink-0 transition active:scale-95">
+            <Link
+              href={viewer ? "/feeds" : "/"}
+              onClick={viewer ? handleFeedsTap : undefined}
+              aria-label="Sabihand home"
+              className="flex-none shrink-0 transition active:scale-95"
+            >
               <Logo width={132} />
             </Link>
 
@@ -264,6 +276,7 @@ export function Header() {
                     <Link
                       key={i.href}
                       href={i.href}
+                      onClick={i.href === "/feeds" ? handleFeedsTap : undefined}
                       aria-current={on ? "page" : undefined}
                       className={`relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-extrabold uppercase tracking-wide transition ${on ? "text-[#141519]" : "text-slate hover:text-white"}`}
                     >
@@ -304,6 +317,7 @@ export function Header() {
             <li className="h-full">
               <Link
                 href="/feeds"
+                onClick={handleFeedsTap}
                 aria-label="Feeds"
                 aria-current={active("/feeds") ? "page" : undefined}
                 className="relative flex h-full w-full items-center justify-center rounded-full text-ink transition active:scale-90"
