@@ -11,6 +11,7 @@ import { getViewer } from "@/server/session";
 import { loadAll, visibleTo } from "@/server/repo";
 import { ensureV2Tables } from "@/server/social";
 import { dbConfigured } from "@/server/db";
+import { withTimeout } from "@/lib/auth/timeout";
 import { paystackEnabled } from "@/server/paystack";
 import { SEED_ARTISANS, SEED_REVIEWS } from "@/lib/community-seed";
 import type { AppState } from "@/lib/types";
@@ -37,8 +38,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   if (dbConfigured) {
     dataAvailable = false;
     try {
-      await ensureV2Tables();
-      state = visibleTo((await loadAll()).state, viewer);
+      // Database provisioning and reads must never hold the entire application shell
+      // indefinitely. If Neon is slow or unavailable, render the public app with its
+      // bundled starter data and let the next request retry the database.
+      state = await withTimeout(
+        (async () => {
+          await ensureV2Tables();
+          return visibleTo((await loadAll()).state, viewer);
+        })(),
+        5_000,
+        "marketplace bootstrap",
+      );
       dataAvailable = true;
     } catch (e) {
       console.error("could not load marketplace data", e);
